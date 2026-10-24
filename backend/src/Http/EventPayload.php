@@ -13,6 +13,12 @@ final class EventPayload
     public static function parse(array $body, bool $requireAll): array
     {
         $data = [];
+        if ($requireAll && isset($body['client_request_id'])) {
+            if (!is_string($body['client_request_id']) || preg_match('/^[a-zA-Z0-9-]{1,64}$/D', $body['client_request_id']) !== 1) {
+                throw new InvalidArgumentException('登録リクエストIDが不正です');
+            }
+            $data['client_request_id'] = $body['client_request_id'];
+        }
 
         if ($requireAll || array_key_exists('title', $body)) {
             $title = isset($body['title']) ? trim((string) $body['title']) : '';

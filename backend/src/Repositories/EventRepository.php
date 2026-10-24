@@ -75,12 +75,15 @@ final class EventRepository
     public function create(array $data): array
     {
         $stmt = $this->pdo->prepare(
-            'INSERT INTO events (user_id, title, description, location, category, start_at, end_at, all_day)
-             VALUES (:user_id, :title, :description, :location, :category, :start_at, :end_at, :all_day)
+            'INSERT INTO events (user_id, title, description, location, category, start_at, end_at, all_day, client_request_id)
+             VALUES (:user_id, :title, :description, :location, :category, :start_at, :end_at, :all_day, :client_request_id)
+             ON CONFLICT (user_id, client_request_id)
+             DO UPDATE SET client_request_id = EXCLUDED.client_request_id
              RETURNING *'
         );
         $stmt->execute([
             'user_id' => $data['user_id'],
+            'client_request_id' => $data['client_request_id'] ?? null,
             'title' => $data['title'],
             'description' => $data['description'] ?? null,
             'location' => $data['location'] ?? null,

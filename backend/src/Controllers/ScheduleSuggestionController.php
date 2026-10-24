@@ -7,7 +7,7 @@ use App\Http\ScheduleSuggestionPayload;
 use App\Services\GeminiService;
 use App\Repositories\EventRepository;
 use InvalidArgumentException;
-use App\Http\ScheduleSuggestionValidator;
+use App\Http\ScheduleConversation;
 use RuntimeException;
 
 final class ScheduleSuggestionController
@@ -41,6 +41,8 @@ final class ScheduleSuggestionController
             }
 
             $payload = ScheduleSuggestionPayload::parse($request->body, $request->files);
+            $context = ScheduleConversation::parse($request->body);
+            $input = json_encode(['request' => $payload['request']] + $context, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
             $instructionPath = dirname(__DIR__) . '/Prompts/order.txt';
             $systemInstruction = file_get_contents($instructionPath);
 
@@ -62,7 +64,7 @@ final class ScheduleSuggestionController
                 $parts = $payload['request'] !== ''
                     ? [
                         ['text' => self::IMAGE_AND_TEXT_USER_PROMPT],
-                        ['text' => $payload['request']],
+                        ['text' => $input],
                         ['inlineData' => [
                             'mimeType' => $payload['mimeType'],
                             'data' => base64_encode($payload['bytes']),
@@ -70,6 +72,7 @@ final class ScheduleSuggestionController
                     ]
                     : [
                         ['text' => self::IMAGE_USER_PROMPT],
+                        ['text' => $input],
                         ['inlineData' => [
                             'mimeType' => $payload['mimeType'],
                             'data' => base64_encode($payload['bytes']),
@@ -83,7 +86,7 @@ final class ScheduleSuggestionController
                 );
             } else {
                 $rawSuggestion = $this->gemini->generateText(
-                    $payload['request'],
+                    $input,
                     $systemInstruction,
                     $generationConfig,
                 );
@@ -95,7 +98,7 @@ final class ScheduleSuggestionController
                 512,
                 JSON_THROW_ON_ERROR
             );
-            $suggestion = ScheduleSuggestionValidator::validate($suggestion);
+            $suggestion = ScheduleConversation::validateResponse($suggestion, $context);
 
             $repository = $this->repository;
             foreach ($suggestion['events'] as $index => $event) {
