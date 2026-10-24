@@ -1,6 +1,8 @@
 export type ScheduleEventStatus = 'ready' | 'needs_clarification';
 
 export type ScheduleSuggestionEvent = {
+	draft_id: string;
+	context_notes: string;
 	title: string;
 	description: string | null;
 	location: string | null;
@@ -23,4 +25,5 @@ export type ScheduleSuggestionEvent = {
 
 export type ScheduleSuggestion = {
 	events: ScheduleSuggestionEvent[];
+	clarification: { candidate_ids: string[]; request: string } | null;
 };

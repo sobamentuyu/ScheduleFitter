@@ -28,6 +28,32 @@ docker compose up --build
 
 `database/sql/000_create_users.sql` と `database/sql/001_create_events.sql` は、PostgreSQL のデータボリュームを初めて作成するときに自動実行されます。既存ボリュームには自動適用されません。
 
+チャットからの登録を再試行しても重複しないよう、`database/sql/002_event_request_id.sql` も必要です。新規ボリュームには自動適用されます。既存環境ではコード更新時に、リポジトリのルートから次を一度実行してください（再実行可能、既存予定の削除なし）。
+
+```bash
+docker compose exec -T backend php -r 'require "vendor/autoload.php"; App\Config\Database::getConnection()->exec(file_get_contents("database/sql/002_event_request_id.sql"));'
+```
+
+`POST /api/events` の任意フィールド `client_request_id` は、ユーザーごとに一意な登録キーです。同じキーの再送は既存の予定を返し、内容の更新や新規登録を行いません。
+
+### チャットの継続と保存
+
+- 履歴はブラウザのlocalStorageにユーザーID別で保存し、サーバーには保存しません。表示20要素、編集中10候補、最終更新から48時間。画像本体や画像URLは保存しません。
+- `POST /api/schedule-suggestions` は `request` に加え、`editing_events`（最大10件・UTF-8で32,000バイト）と任意の `target_draft_id` を受け取ります。画像送信時は `editing_events` をJSON文字列としてmultipartに含めます。
+- 各候補は `draft_id`、`edit_state: "editing"`、未確定の事実を保持する `context_notes` と従来の予定フィールドを持ちます。表示履歴や完了済み候補はAIへ送りません。
+- 応答は新規・変更した候補だけを `suggestion.events` に返します。既存候補はIDで更新し、未出力の候補は維持します。
+- 修正対象が曖昧なら `events: []` と `clarification: { candidate_ids, request }` を返します。選択後に対象IDと保留入力を再送します。通常の `clarification` は `null` です。
+- 登録成功・取消で候補を完了にします。通信切断などで登録結果が不明な場合は編集・取消を止め、同じ登録キーで結果を再確認します。
+
+追加テスト（リポジトリのルートから）：
+
+```bash
+docker compose exec -T backend php -d zend.assertions=1 -d assert.exception=1 tests/ScheduleConversationTest.php
+docker compose exec -T backend php -d zend.assertions=1 -d assert.exception=1 tests/EventIdempotencyTest.php
+```
+
+二重登録防止のDBテストは一時テーブル内で実行し、最後にロールバックします。フロントエンドの保存・期限・上限テストは `frontend` で `npm test` を実行します（Node.js 24以上）。
+
 ### ローカル環境変数
 
 Gemini の予定候補 API を使用するには、`Backend/.env` を作成・設定します。`.env` は Git 管理対象外です。
