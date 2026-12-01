@@ -44,27 +44,28 @@ export function Calendar({ revision = 0, compactMonth = false }: CalendarProps) 
     onBackToMonth,
     onDeleteEvent,
   } = useCalendar(revision);
-  const [compactEventRows, setCompactEventRows] = useState(1);
+  const [monthEventRows, setMonthEventRows] = useState(1);
 
   useEffect(() => {
-    if (!compactMonth || currentView !== "dayGridMonth") return;
+    if (currentView !== "dayGridMonth") return;
     const monthBody = wrapRef.current?.querySelector<HTMLElement>(".fc-daygrid-body");
     const scroller = monthBody?.closest<HTMLElement>(".fc-scroller");
     const weeks = monthBody?.querySelector<HTMLTableElement>("table")?.tBodies[0]?.rows.length;
     const dateHeader = monthBody?.querySelector<HTMLElement>(".fc-daygrid-day-top");
     if (!monthBody || !scroller || !weeks || !dateHeader) return;
 
-    monthBody.style.setProperty("--compact-month-weeks", String(weeks));
+    monthBody.style.setProperty("--month-weeks", String(weeks));
     const updateRowLimit = () => {
       const eventHeight = Number.parseFloat(
-        getComputedStyle(monthBody).getPropertyValue("--compact-month-event-height"),
+        getComputedStyle(monthBody).getPropertyValue("--month-event-height"),
       );
       if (!eventHeight) return;
 
       // The calendar needs one line for the overflow link when more events exist.
       const weekHeight = Math.floor(scroller.clientHeight / weeks);
+      monthBody.style.setProperty("--month-week-height", `${weekHeight}px`);
       const availableHeight = weekHeight - dateHeader.offsetHeight - 2;
-      setCompactEventRows(Math.max(1, Math.min(4, Math.floor(availableHeight / eventHeight))));
+      setMonthEventRows(Math.max(1, Math.floor(availableHeight / eventHeight)));
     };
 
     const observer = new ResizeObserver(updateRowLimit);
@@ -72,13 +73,15 @@ export function Calendar({ revision = 0, compactMonth = false }: CalendarProps) 
     observer.observe(dateHeader);
     return () => {
       observer.disconnect();
-      monthBody.style.removeProperty("--compact-month-weeks");
+      monthBody.style.removeProperty("--month-weeks");
+      monthBody.style.removeProperty("--month-week-height");
     };
   }, [compactMonth, currentView, title, wrapRef]);
+  const capCompactEvents = compactMonth && monthEventRows >= 4;
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const stopOverflowActivation = (e: React.MouseEvent | React.KeyboardEvent) => {
     // Stop activation before FullCalendar's more-link handler opens its popover.
-    if (!compactMonth || currentView !== "dayGridMonth") return;
+    if (currentView !== "dayGridMonth") return;
     if (!(e.target instanceof Element) || !e.target.closest(".fc-daygrid-more-link")) return;
     if ("key" in e && e.key !== "Enter" && e.key !== " ") return;
     e.preventDefault();
@@ -179,19 +182,17 @@ export function Calendar({ revision = 0, compactMonth = false }: CalendarProps) 
           }}
           eventDisplay="block"
           views={{
-            dayGridMonth: compactMonth
-              ? {
-                  dayMaxEvents: compactEventRows === 4 ? 3 : false,
-                  dayMaxEventRows: compactEventRows < 4 ? compactEventRows : false,
-                  moreLinkContent: () => "…",
-                  moreLinkHint: (count: number) => `ほか${count}件の予定`,
-                  moreLinkDidMount: ({ el }: { el: HTMLElement }) => {
-                    el.removeAttribute("tabindex");
-                    el.removeAttribute("aria-expanded");
-                    el.removeAttribute("aria-controls");
-                  },
-                }
-              : {},
+            dayGridMonth: {
+              dayMaxEvents: capCompactEvents ? 3 : false,
+              dayMaxEventRows: capCompactEvents ? false : monthEventRows,
+              moreLinkContent: () => "…",
+              moreLinkHint: (count: number) => `ほか${count}件の予定`,
+              moreLinkDidMount: ({ el }: { el: HTMLElement }) => {
+                el.removeAttribute("tabindex");
+                el.removeAttribute("aria-expanded");
+                el.removeAttribute("aria-controls");
+              },
+            },
             timeGridWeek: { displayEventTime: false },
             timeGridDay: { displayEventTime: false },
           }}

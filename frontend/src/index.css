@@ -157,41 +157,50 @@
   overflow: hidden;
 }
 
+.sf-calendar .fc-dayGridMonth-view .fc-daygrid-body {
+  --month-event-height: 20px;
+  --month-date-size: 1.75rem;
+  --month-date-padding: 4px;
+}
+
 .sf-calendar[data-compact-month] .fc-dayGridMonth-view .fc-daygrid-body {
-  --compact-month-event-height: 16px;
+  --month-event-height: 16px;
+  --month-date-size: 1.5rem;
+  --month-date-padding: 0px;
 }
 
-.sf-calendar[data-compact-month] .fc-dayGridMonth-view .fc-daygrid-body tbody > tr {
-  height: calc(100% / var(--compact-month-weeks, 6));
+.sf-calendar .fc-dayGridMonth-view .fc-daygrid-body tbody > tr {
+  height: calc(100% / var(--month-weeks, 6));
 }
 
-.sf-calendar[data-compact-month] .fc-dayGridMonth-view .fc-daygrid-day-number {
-  padding: 0;
+.sf-calendar .fc-dayGridMonth-view .fc-daygrid-day-number {
+  --month-date-space: calc(var(--month-week-height, 60px) - var(--month-event-height) - 2px);
+  padding: clamp(0px, (var(--month-date-space) - var(--month-date-size)) / 2, var(--month-date-padding));
 }
 
-.sf-calendar[data-compact-month] .fc-dayGridMonth-view .fc-daygrid-day-number > span {
-  width: 1.5rem;
-  height: 1.5rem;
+.sf-calendar .fc-dayGridMonth-view .fc-daygrid-day-number > span {
+  width: var(--month-date-size);
+  height: clamp(0px, var(--month-date-space), var(--month-date-size));
 }
 
-.sf-calendar[data-compact-month] .fc-dayGridMonth-view .fc-daygrid-body-unbalanced .fc-daygrid-day-events {
+.sf-calendar .fc-dayGridMonth-view .fc-daygrid-body-unbalanced .fc-daygrid-day-events {
   margin-top: 0;
   min-height: 0;
 }
 
-.sf-calendar[data-compact-month] .fc-dayGridMonth-view .fc-daygrid-day-events .fc-daygrid-event,
-.sf-calendar[data-compact-month] .fc-dayGridMonth-view .fc-daygrid-more-link {
-  height: var(--compact-month-event-height);
+.sf-calendar .fc-dayGridMonth-view .fc-daygrid-day-events .fc-daygrid-event,
+.sf-calendar .fc-dayGridMonth-view .fc-daygrid-more-link {
+  height: var(--month-event-height);
   margin-block: 0;
   padding-block: 0;
 }
 
-.sf-calendar[data-compact-month] .fc-dayGridMonth-view .fc-daygrid-more-link {
-  line-height: var(--compact-month-event-height);
+.sf-calendar .fc-dayGridMonth-view .fc-daygrid-more-link {
+  line-height: var(--month-event-height);
   cursor: default;
 }
 
-.sf-calendar[data-compact-month] .fc-dayGridMonth-view .fc-daygrid-more-link:hover {
+.sf-calendar .fc-dayGridMonth-view .fc-daygrid-more-link:hover {
   background: transparent;
 }
 
