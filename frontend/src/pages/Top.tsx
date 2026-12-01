@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ConflictPreviewProvider } from "@/contexts/ConflictPreviewProvider.tsx";
 import { useIsMobile } from "@/hooks/useIsMobile.ts";
 import { Calendar } from "@/ui/container/calendar/Calendar.tsx";
 import { Chatpanel } from "@/ui/container/Chatpanel.tsx";
@@ -35,19 +36,21 @@ export function Top() {
   }, [isMobile, isChatOpen]);
 
   return (
-    <div ref={layoutRef} className="group relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-base-200 lg:flex-row">
-      <Chatpanel
-        isMobile={isMobile}
-        isOpen={isChatOpen}
-        onOpenChange={setIsChatOpen}
-        onEventCreated={() => setCalendarRevision((revision) => revision + 1)}
-      />
-      <div className="order-1 min-h-0 min-w-0 flex-1 lg:order-2">
-        <Calendar
-          revision={calendarRevision}
-          compactMonth={isMobile && isChatOpen}
+    <ConflictPreviewProvider>
+      <div ref={layoutRef} className="group relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-base-200 lg:flex-row">
+        <Chatpanel
+          isMobile={isMobile}
+          isOpen={isChatOpen}
+          onOpenChange={setIsChatOpen}
+          onEventCreated={() => setCalendarRevision((revision) => revision + 1)}
         />
+        <div className="order-1 min-h-0 min-w-0 flex-1 lg:order-2">
+          <Calendar
+            revision={calendarRevision}
+            compactMonth={isMobile && isChatOpen}
+          />
+        </div>
       </div>
-    </div>
+    </ConflictPreviewProvider>
   );
 }
