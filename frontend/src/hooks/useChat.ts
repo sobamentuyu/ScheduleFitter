@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { createEvent, EventRequestError } from '@/api/events.ts';
-import { createScheduleSuggestion, createScheduleSuggestionFromImage, validateScheduleImage } from '@/api/scheduleSuggestions.ts';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { EventRequestError } from '@/api/events.ts';
+import { useIsMobile } from '@/hooks/useIsMobile.ts';
+import { presentHistory } from '@/utils/chatPresentation.ts';
+import type { ExistingEventUpdate, ScheduleSuggestionEvent } from '@/types/scheduleSuggestion.ts';
+import { approveScheduleSuggestion, createScheduleSuggestion, createScheduleSuggestionFromImage, validateScheduleImage } from '@/api/scheduleSuggestions.ts';
 import type { ChatHistory } from '@/types/chat.ts';
 import { editingEvents, finishDraft, historyKey, makeMessage, MAX_INPUT, mergeSuggestion, pruneHistory, readHistory, writeHistory } from '@/utils/chatHistory.ts';
 
@@ -16,7 +19,8 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
   const [message, setMessage] = useState('');
   const [pendingImage, setPendingImage] = useState<PendingImage | null>(null);
   const [targetId, setTargetId] = useState<string | null>(null);
-  const [isChatOpen, setIsChatOpen] = useState(true);
+  const isMobile = useIsMobile();
+  const [isChatOpen, setIsChatOpen] = useState(() => !isMobile);
   const [isSending, setIsSending] = useState(false);
   const busy = useRef(false);
   const mounted = useRef(true);
@@ -172,35 +176,58 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
     setNotice('変更内容を入力してください。');
   };
 
-  const approveDrafts = async (ids: string[]) => runOperation(async () => {
-    let failed = 0;
-    let succeeded = 0;
-    for (const id of ids) {
-      if (!mounted.current) break;
-      const draft = pruneHistory(stateRef.current).drafts.find(d => d.event.draft_id === id);
-      if (!draft || draft.edit_state !== 'editing' || draft.event.status !== 'ready') continue;
-      const event = draft.event;
-      if (!event.start_at || !event.end_at) continue;
-      const saving: ChatHistory = { ...stateRef.current, drafts: stateRef.current.drafts.map(d => d.event.draft_id === id ? { ...d, registration: 'saving' } : d) };
-      // Persist before submitting so a reload can retry with the same key.
-      if (!commit(saving)) {
-        commit({ ...stateRef.current, drafts: stateRef.current.drafts.map(d => d.event.draft_id === id ? draft : d) });
-        throw new Error('登録状態を保存できないため、登録を中断しました。ブラウザの保存領域を確認してください。');
-      }
-      try {
-        await createEvent({ title: event.title, description: event.description, location: event.location, category: event.category,
-          start_at: event.start_at, end_at: event.end_at, all_day: event.all_day, client_request_id: event.draft_id });
-        commit(finishDraft(stateRef.current, id, 'approved'));
-        succeeded++;
-      } catch (error) {
-        const uncertain = !(error instanceof EventRequestError) || error.ambiguous;
-        commit({ ...stateRef.current, drafts: stateRef.current.drafts.map(d => d.event.draft_id === id
-          ? { ...d, registration: uncertain ? 'unknown' : 'failed', updatedAt: new Date().toISOString() } : d) });
-        failed++;
-      }
+  const performApproval = async (pending: NonNullable<ChatHistory['pendingApproval']>) => {
+    const before = stateRef.current;
+    const saving: ChatHistory = { ...before, pendingApproval: pending,
+      drafts: before.drafts.map(d => pending.draftIds.includes(d.event.draft_id) ? { ...d, registration: 'saving' } : d) };
+    if (!commit(saving)) {
+      commit(before);
+      throw new Error('登録状態を保存できないため、登録を中断しました。ブラウザの保存領域を確認してください。');
     }
-    if (succeeded && mounted.current) onEventCreated?.();
-    if (mounted.current) setNotice(failed ? '一部の予定を登録できませんでした。成功した予定は登録済みです。' : '予定を登録しました。');
+    try {
+      await approveScheduleSuggestion({ creates: pending.creates, updates: pending.updates, deletes: pending.deletes });
+      let next = stateRef.current;
+      for (const id of pending.draftIds) next = finishDraft(next, id, 'approved');
+      commit({ ...next, pendingApproval: undefined });
+      if (mounted.current) { onEventCreated?.(); setNotice('予定を登録しました。'); }
+    } catch (error) {
+      const uncertain = !(error instanceof EventRequestError) || error.ambiguous;
+      commit({ ...stateRef.current, pendingApproval: uncertain ? pending : undefined,
+        drafts: stateRef.current.drafts.map(d => pending.draftIds.includes(d.event.draft_id)
+          ? { ...d, registration: uncertain ? 'unknown' : 'failed', updatedAt: new Date().toISOString() } : d) });
+      if (mounted.current) setNotice(uncertain ? '登録結果を確認できませんでした。登録結果の再確認を行ってください。'
+        : error instanceof Error ? error.message : '予定を登録できませんでした。');
+    }
+  };
+
+  const approveSuggestion = async (messageId: string, events: ScheduleSuggestionEvent[],
+    updates: ExistingEventUpdate[] = [], deletes: number[] = []) => runOperation(async () => {
+    if (stateRef.current.pendingApproval) throw new Error('先に登録結果を再確認してください。');
+    const message = presentHistory(stateRef.current).find(m => m.id === messageId);
+    const editable = new Set(stateRef.current.drafts.filter(d => d.edit_state === 'editing'
+      && !['saving', 'unknown'].includes(d.registration)).map(d => d.event.draft_id));
+    const selected = events.filter(e => editable.has(e.draft_id) && message?.draftIds.includes(e.draft_id)
+      && e.status === 'ready' && e.start_at && e.end_at);
+    if (!selected.length) return;
+    // Keep main's atomic approval endpoint: conflict-resolution moves/deletes and creates commit together.
+    // Save the exact request so a lost response can be retried after a reload.
+    await performApproval({ draftIds: selected.map(e => e.draft_id),
+      creates: selected.map(e => ({ client_request_id: e.draft_id, title: e.title,
+        description: e.description, location: e.location, category: e.category,
+        start_at: e.start_at!, end_at: e.end_at!, all_day: e.all_day })), updates, deletes });
+  });
+  const retryApproval = () => runOperation(async () => {
+    const pending = stateRef.current.pendingApproval;
+    if (pending) await performApproval(pending);
+  });
+  const cancelSuggestion = (messageId: string) => runOperation(async () => {
+    const message = presentHistory(stateRef.current).find(m => m.id === messageId);
+    let next = stateRef.current;
+    for (const id of message?.draftIds ?? []) {
+      const draft = next.drafts.find(d => d.event.draft_id === id);
+      if (draft?.edit_state === 'editing' && !['saving', 'unknown'].includes(draft.registration)) next = finishDraft(next, id, 'cancelled');
+    }
+    commit(next);
   });
 
   const cancelDraft = async (id: string) => runOperation(async () => {
@@ -213,10 +240,11 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
   const shown = new Set(history.messages.flatMap(m => m.draftIds));
   const hiddenDrafts = history.drafts.filter(d => d.edit_state === 'editing' && !shown.has(d.event.draft_id));
   const target = history.drafts.find(d => d.event.draft_id === targetId && d.edit_state === 'editing');
+  const messages = useMemo(() => presentHistory(history, isSending), [history, isSending]);
 
-  return { isChatOpen, setIsChatOpen, messages: history.messages, drafts: history.drafts, hiddenDrafts,
+  return { isChatOpen, setIsChatOpen, messages, drafts: history.drafts, hiddenDrafts,
     clarification: history.clarification, chooseTarget, dismissClarification, target, startEditing,
     clearTarget: () => setTargetId(null), message, setMessage, pendingImage, attachImage, clearPendingImage,
-    sendMessage, approveDrafts, cancelDraft, isSending, notice, storageWarning,
+    sendMessage, approveSuggestion, cancelSuggestion, retryApproval, pendingApproval: history.pendingApproval, cancelDraft, isSending, notice, storageWarning,
     inputTooLong: [...message.trim()].length > MAX_INPUT };
 }

@@ -13,6 +13,7 @@ import { useMultilineInput } from "@/hooks/useMultilineInput.ts";
 import { useVoiceInput } from "@/hooks/useVoiceInput.ts";
 import { Text } from "@/ui/common/Text.tsx";
 import { ScheduleConfirmationCard } from "@/ui/container/chat/ScheduleConfirmationCard.tsx";
+import { ChatHistoryControls } from "@/ui/container/chat/ChatHistoryControls.tsx";
 
 type ChatpanelProps = {
   userId: number;
@@ -26,7 +27,6 @@ export function Chatpanel({ userId, onEventCreated }: ChatpanelProps) {
   const isComposerStacked = isMultiline || chat.pendingImage !== null;
   const voice = useVoiceInput(chat.message, chat.setMessage, chat.isChatOpen);
   const imageInputRef = useRef<HTMLInputElement>(null);
-
   return (
     <>
       <aside
@@ -100,64 +100,47 @@ export function Chatpanel({ userId, onEventCreated }: ChatpanelProps) {
                           className="block max-h-52 max-w-full rounded-[1.1rem] object-contain"
                         />
                       )}
-                      {msg.text !== "" && (
-                        <span
-                          className={imageUrl ? "block px-3 py-2" : undefined}
-                        >
-                          {msg.text}
-                        </span>
-                      )}
-                      {msg.type === "schedule_confirmation" && (
+                      {msg.type === "schedule_confirmation" ? (
                         <ScheduleConfirmationCard
-                          drafts={chat.drafts.filter(d => msg.draftIds.includes(d.event.draft_id))}
-                          disabled={chat.isSending}
-                          onApprove={ids => void chat.approveDrafts(ids)}
-                          onCancel={id => void chat.cancelDraft(id)}
-                          onEdit={chat.startEditing}
+                          key={JSON.stringify(msg.suggestion.events)}
+                          state={msg.confirmationState}
+                          events={msg.suggestion.events}
+                          errorMessage={msg.errorMessage}
+                          onApprove={(selected, existingUpdates, existingDeletes) =>
+                            void chat.approveSuggestion(
+                              msg.id,
+                              selected,
+                              existingUpdates,
+                              existingDeletes,
+                            )
+                          }
+                          onCancel={() => chat.cancelSuggestion(msg.id)}
                         />
+                      ) : (
+                        msg.text !== "" && (
+                          <span
+                            className={imageUrl ? "block px-3 py-2" : undefined}
+                          >
+                            {msg.text}
+                          </span>
+                        )
                       )}
                     </div>
                   </div>
                 </div>
               );
             })}
-            {chat.hiddenDrafts.length > 0 && (
-              <div className="rounded-box border border-base-300 p-3">
-                <p className="text-sm font-medium">編集中の予定</p>
-                <ScheduleConfirmationCard drafts={chat.hiddenDrafts} disabled={chat.isSending}
-                  onApprove={ids => void chat.approveDrafts(ids)} onCancel={id => void chat.cancelDraft(id)} onEdit={chat.startEditing} />
-              </div>
-            )}
-            {chat.clarification && (
-              <div className="rounded-box border border-base-300 p-3" role="group" aria-label="修正する予定を選択">
-                <p className="text-sm">どの予定を変更しますか？</p>
-                <p className="my-2 text-xs opacity-70">{chat.clarification.request}</p>
-                <div className="flex flex-wrap gap-2">
-                  {chat.clarification.candidateIds.map(id => {
-                    const draft = chat.drafts.find(d => d.event.draft_id === id);
-                    return draft && <button key={id} type="button" className="btn btn-sm" disabled={chat.isSending}
-                      onClick={() => void chat.chooseTarget(id)}>{draft.event.title || 'タイトル未定'}{draft.event.start_at ? `（${new Date(draft.event.start_at).toLocaleString('ja-JP')}）` : ''}</button>;
-                  })}
-                  <button type="button" className="btn btn-ghost btn-sm" disabled={chat.isSending} onClick={() => void chat.dismissClarification()}>この修正をやめる</button>
-                </div>
-              </div>
-            )}
+            <ChatHistoryControls chat={chat} />
             {chat.isSending && (
               <div className="chat chat-start w-full">
                 <div className="chat-bubble inline-block max-w-[80%] bg-base-100">
-                  処理しています…
+                  予定を読み取っています…
                 </div>
               </div>
             )}
           </div>
         </div>
 
-        {(chat.notice || chat.storageWarning) && <div role="status" className="px-3 py-1 text-xs">{chat.notice}{chat.storageWarning && <p className="text-warning">{chat.storageWarning}</p>}</div>}
-        {chat.target && <div className="flex items-center justify-between px-3 py-1 text-sm">
-          <span>修正対象: {chat.target.event.title || 'タイトル未定'}</span>
-          <button type="button" className="btn btn-ghost btn-xs" disabled={chat.isSending} onClick={chat.clearTarget}>解除</button>
-        </div>}
-        {chat.inputTooLong && <p role="alert" className="px-3 text-xs text-error">入力は4,000文字以内にしてください。</p>}
         <div className="flex shrink-0 items-end gap-2 border-t border-base-300 p-2">
           <div
             className={`relative flex min-w-0 flex-1 rounded-3xl bg-base-100 ${
@@ -286,7 +269,6 @@ export function Chatpanel({ userId, onEventCreated }: ChatpanelProps) {
             }}
             disabled={
               (chat.message.trim() === "" && chat.pendingImage === null) ||
-              chat.inputTooLong ||
               chat.isSending ||
               voice.listening
             }

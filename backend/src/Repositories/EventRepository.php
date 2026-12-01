@@ -37,29 +37,62 @@ final class EventRepository
         return $stmt->fetchAll();
     }
 
-    /** @return list<array<string, mixed>> */
-    public function findScheduleConflicts(
+    /**
+     * @param list<int> $excludeIds
+     * @return list<array<string, mixed>>
+     */
+    public function findConflictingEvents(
         int $userId,
         string $startAt,
         string $endAt,
+        array $excludeIds = [],
     ): array {
         $sql = '
-            SELECT id, title, start_at, end_at, all_day
+            SELECT id, title, start_at, end_at, all_day, location
             FROM events
             WHERE user_id = :userId
               AND start_at < :endAt
               AND end_at > :startAt
-            ORDER BY start_at ASC
         ';
-
-        $stmt = $this->pdo->prepare($sql);
-        $stmt->execute([
+        $params = [
             'userId' => $userId,
             'startAt' => $startAt,
             'endAt' => $endAt,
-        ]);
+        ];
+
+        if ($excludeIds !== []) {
+            $placeholders = [];
+            foreach (array_values($excludeIds) as $index => $excludeId) {
+                $key = 'exclude_' . $index;
+                $placeholders[] = ':' . $key;
+                $params[$key] = $excludeId;
+            }
+            $sql .= ' AND id NOT IN (' . implode(', ', $placeholders) . ')';
+        }
+
+        $sql .= ' ORDER BY start_at ASC';
+
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($params);
 
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function beginTransaction(): void
+    {
+        $this->pdo->beginTransaction();
+    }
+
+    public function commit(): void
+    {
+        $this->pdo->commit();
+    }
+
+    public function rollBack(): void
+    {
+        if ($this->pdo->inTransaction()) {
+            $this->pdo->rollBack();
+        }
     }
 
     public function findById(int $id, int $userId): ?array
@@ -96,6 +129,21 @@ final class EventRepository
         return $stmt->fetch();
     }
 
+    /** Serialize approval retries before checking keys or applying conflict-resolution changes. */
+    public function lockApproval(int $userId): void
+    {
+        $stmt = $this->pdo->prepare('SELECT pg_advisory_xact_lock(73142, :user_id)');
+        $stmt->execute(['user_id' => $userId]);
+    }
+
+    public function findByClientRequestId(int $userId, string $requestId): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM events WHERE user_id = :user_id AND client_request_id = :request_id');
+        $stmt->execute(['user_id' => $userId, 'request_id' => $requestId]);
+        $row = $stmt->fetch();
+        return $row === false ? null : $row;
+    }
+
     public function update(int $id, int $userId, array $data): ?array
     {
         $existing = $this->findById($id, $userId);
@@ -109,7 +157,7 @@ final class EventRepository
             'location' => array_key_exists('location', $data) ? $data['location'] : $existing['location'],
             'category' => array_key_exists('category', $data) ? $data['category'] : $existing['category'],
             'start_at' => $data['start_at'] ?? $existing['start_at'],
-            'end_at' => $data['end_at'] ?? $existing['end_at'],
+            'end_at' => array_key_exists('end_at', $data) ? $data['end_at'] : $existing['end_at'], // ← ここだけ変更
             'all_day' => array_key_exists('all_day', $data)
                 ? (($data['all_day']) ? 't' : 'f')
                 : ($existing['all_day'] ? 't' : 'f'),

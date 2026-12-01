@@ -23,7 +23,8 @@ export function pruneHistory(state: ChatHistory, now = Date.now()): ChatHistory 
     clarification = alive(clarification.updatedAt, now) && candidateIds.length > 0
       ? { ...clarification, candidateIds } : null;
   }
-  return { version: 1, messages, drafts, clarification };
+  const pendingApproval = state.pendingApproval?.draftIds.some(id => keep.has(id)) ? state.pendingApproval : undefined;
+  return { version: 1, messages, drafts, clarification, ...(pendingApproval ? { pendingApproval } : {}) };
 }
 
 export function makeMessage(role: ChatMessage['role'], text: string, now = Date.now(), imageUrl?: string): ChatMessage {
@@ -120,7 +121,20 @@ export function parseHistory(raw: string, now = Date.now()): ChatHistory {
     if (!record(c) || typeof c.request !== 'string' || [...c.request].length > MAX_INPUT || !stringList(c.candidateIds) || !date(c.updatedAt)) throw new Error('Invalid clarification');
     clarification = { request: c.request, candidateIds: c.candidateIds, updatedAt: c.updatedAt };
   }
-  return pruneHistory({ version: 1, messages, drafts, clarification }, now);
+  const pending = value.pendingApproval;
+  if (pending !== undefined) {
+    const draftIds = record(pending) && stringList(pending.draftIds) ? pending.draftIds : [];
+    if (!record(pending) || !stringList(pending.draftIds) || !pending.draftIds.length
+      || !Array.isArray(pending.creates) || pending.creates.length !== pending.draftIds.length
+      || !pending.creates.every((e, i) => record(e) && e.client_request_id === draftIds[i]
+        && typeof e.title === 'string' && date(e.start_at) && date(e.end_at) && typeof e.all_day === 'boolean'
+        && ['description', 'location', 'category'].every(k => e[k] === null || typeof e[k] === 'string'))
+      || !Array.isArray(pending.updates) || !pending.updates.every(e => record(e) && Number.isInteger(e.id)
+        && date(e.start_at) && date(e.end_at) && typeof e.all_day === 'boolean')
+      || !Array.isArray(pending.deletes) || !pending.deletes.every(id => Number.isInteger(id) && id > 0)) throw new Error('Invalid pending approval');
+  }
+  return pruneHistory({ version: 1, messages, drafts, clarification,
+    ...(pending ? { pendingApproval: pending as ChatHistory['pendingApproval'] } : {}) }, now);
 }
 
 export function readHistory(userId: number): { history: ChatHistory; warning: string } {

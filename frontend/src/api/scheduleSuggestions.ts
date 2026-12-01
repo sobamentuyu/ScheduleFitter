@@ -1,5 +1,8 @@
 import type { ScheduleSuggestion, ScheduleSuggestionEvent } from '@/types/scheduleSuggestion.ts'
 import { validEvent, MAX_INPUT } from '@/utils/chatHistory.ts'
+import { EventRequestError } from '@/api/events.ts'
+import type { CalendarEvent, CreateEventPayload } from '@/types/event.ts'
+import type { ExistingEventUpdate } from '@/types/scheduleSuggestion.ts'
 
 function contextPayload(request: string, events: ScheduleSuggestionEvent[], target: string | null) {
   if ([...request].length > MAX_INPUT) throw new Error('入力は4,000文字以内にしてください。')
@@ -12,6 +15,18 @@ function contextPayload(request: string, events: ScheduleSuggestionEvent[], targ
     throw new Error('編集中の予定データが大きすぎます。不要な候補を取り消してください。')
   }
   return { request, editing_events, target_draft_id: target }
+}
+
+export type ApproveScheduleSuggestionPayload = {
+  creates: CreateEventPayload[]
+  updates: ExistingEventUpdate[]
+  deletes: number[]
+}
+
+export type ApproveScheduleSuggestionResult = {
+  created: CalendarEvent[]
+  updated_count: number
+  deleted_count: number
 }
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080'
@@ -57,7 +72,7 @@ async function readSuggestionResponse(res: Response): Promise<ScheduleSuggestion
 
   if (!res.ok) {
     if (res.status === 401) {
-      throw new Error('ログインが必要です')
+      throw new EventRequestError('ログインが必要です', false)
     }
     if (res.status === 422) {
       throw new Error(body?.error ?? '入力内容を確認してください')
@@ -115,4 +130,41 @@ export async function createScheduleSuggestionFromImage(
   })
 
   return readSuggestionResponse(res)
+}
+
+export async function approveScheduleSuggestion(
+  payload: ApproveScheduleSuggestionPayload,
+): Promise<ApproveScheduleSuggestionResult> {
+  const res = await fetch(`${API_BASE}/api/schedule-suggestions/approve`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  })
+
+  const body = (await res.json().catch(() => null)) as
+    | (ApproveScheduleSuggestionResult & { error?: string })
+    | null
+
+  if (!res.ok) {
+    if (res.status === 401) {
+      throw new EventRequestError('ログインが必要です', false)
+    }
+    if (res.status === 422) {
+      throw new EventRequestError(body?.error ?? '予定を保存できませんでした', false)
+    }
+    throw new EventRequestError(body?.error ?? '予定を保存できませんでした', res.status >= 500)
+  }
+
+  if (!body || !Array.isArray(body.created)) {
+    throw new Error('予定を保存できませんでした')
+  }
+
+  return {
+    created: body.created,
+    updated_count: body.updated_count ?? 0,
+    deleted_count: body.deleted_count ?? 0,
+  }
 }

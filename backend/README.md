@@ -36,6 +36,8 @@ docker compose exec -T backend php -r 'require "vendor/autoload.php"; App\Config
 
 `POST /api/events` の任意フィールド `client_request_id` は、ユーザーごとに一意な登録キーです。同じキーの再送は既存の予定を返し、内容の更新や新規登録を行いません。
 
+チャットの登録は `POST /api/schedule-suggestions/approve` を使用し、mainの重複解決による既存予定の変更・削除と新規登録を同じトランザクションで処理します。登録前に正確なリクエストをlocalStorageへ保存します。応答が不明な場合はその内容で再確認し、全候補が登録済みなら既存予定の変更・削除を繰り返さず登録結果を返します。
+
 ### チャットの継続と保存
 
 - 履歴はブラウザのlocalStorageにユーザーID別で保存し、サーバーには保存しません。表示20要素、編集中10候補、最終更新から48時間。画像本体や画像URLは保存しません。
@@ -50,9 +52,10 @@ docker compose exec -T backend php -r 'require "vendor/autoload.php"; App\Config
 ```bash
 docker compose exec -T backend php -d zend.assertions=1 -d assert.exception=1 tests/ScheduleConversationTest.php
 docker compose exec -T backend php -d zend.assertions=1 -d assert.exception=1 tests/EventIdempotencyTest.php
+docker compose exec -T backend php -d zend.assertions=1 -d assert.exception=1 tests/ScheduleApprovalRetryTest.php
 ```
 
-二重登録防止のDBテストは一時テーブル内で実行し、最後にロールバックします。フロントエンドの保存・期限・上限テストは `frontend` で `npm test` を実行します（Node.js 24以上）。
+二重登録防止のDBテストは一時テーブル内で実行します。一括登録の再試行テストも接続専用の一時テーブル・シーケンスを使用し、実際の予定は変更しません。フロントエンドの保存・期限・上限・mainのカードとの接続テストは `frontend` で `npm test` を実行します（Node.js 24以上）。
 
 ### ローカル環境変数
 
