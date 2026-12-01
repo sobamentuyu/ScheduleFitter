@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EventRequestError } from '@/api/events.ts';
-import { useIsMobile } from '@/hooks/useIsMobile.ts';
 import { presentHistory } from '@/utils/chatPresentation.ts';
 import type { ExistingEventUpdate, ScheduleSuggestionEvent } from '@/types/scheduleSuggestion.ts';
 import { approveScheduleSuggestion, createScheduleSuggestion, createScheduleSuggestionFromImage, validateScheduleImage } from '@/api/scheduleSuggestions.ts';
@@ -19,8 +18,6 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
   const [message, setMessage] = useState('');
   const [pendingImage, setPendingImage] = useState<PendingImage | null>(null);
   const [targetId, setTargetId] = useState<string | null>(null);
-  const isMobile = useIsMobile();
-  const [isChatOpen, setIsChatOpen] = useState(() => !isMobile);
   const [isSending, setIsSending] = useState(false);
   const busy = useRef(false);
   const mounted = useRef(true);
@@ -242,7 +239,7 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
   const target = history.drafts.find(d => d.event.draft_id === targetId && d.edit_state === 'editing');
   const messages = useMemo(() => presentHistory(history, isSending), [history, isSending]);
 
-  return { isChatOpen, setIsChatOpen, messages, drafts: history.drafts, hiddenDrafts,
+  return { messages, drafts: history.drafts, hiddenDrafts,
     clarification: history.clarification, chooseTarget, dismissClarification, target, startEditing,
     clearTarget: () => setTargetId(null), message, setMessage, pendingImage, attachImage, clearPendingImage,
     sendMessage, approveSuggestion, cancelSuggestion, retryApproval, pendingApproval: history.pendingApproval, cancelDraft, isSending, notice, storageWarning,
