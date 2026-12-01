@@ -188,14 +188,17 @@
   min-height: 0;
 }
 
-.sf-calendar .fc-dayGridMonth-view .fc-daygrid-day-events .fc-daygrid-event,
-.sf-calendar .fc-dayGridMonth-view .fc-daygrid-more-link {
-  height: var(--month-event-height);
-  margin-block: 0;
+.sf-calendar .fc-dayGridMonth-view .fc-daygrid-day-events .fc-daygrid-event {
+  /* Leave space between events without increasing the measured row height. */
+  height: calc(var(--month-event-height) - 2px);
+  margin-block: 1px;
   padding-block: 0;
 }
 
 .sf-calendar .fc-dayGridMonth-view .fc-daygrid-more-link {
+  height: var(--month-event-height);
+  margin-block: 0;
+  padding-block: 0;
   line-height: var(--month-event-height);
   cursor: default;
 }
