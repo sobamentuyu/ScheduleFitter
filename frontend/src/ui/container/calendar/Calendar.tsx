@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
@@ -17,9 +17,10 @@ import {
 } from "@/ui/container/calendar/CalendarRenderers.tsx";
 type CalendarProps = {
   revision?: number;
+  compactMonth?: boolean;
 };
 
-export function Calendar({ revision = 0 }: CalendarProps) {
+export function Calendar({ revision = 0, compactMonth = false }: CalendarProps) {
   const {
     error,
     loadEvents,
@@ -41,7 +42,50 @@ export function Calendar({ revision = 0 }: CalendarProps) {
     onDeleteEvent,
     onSaveEvent,
   } = useCalendar(revision);
+  const [monthEventRows, setMonthEventRows] = useState(1);
+
+  useEffect(() => {
+    if (currentView !== "dayGridMonth") return;
+    const monthBody = wrapRef.current?.querySelector<HTMLElement>(".fc-daygrid-body");
+    const scroller = monthBody?.closest<HTMLElement>(".fc-scroller");
+    const weeks = monthBody?.querySelector<HTMLTableElement>("table")?.tBodies[0]?.rows.length;
+    const dateHeader = monthBody?.querySelector<HTMLElement>(".fc-daygrid-day-top");
+    if (!monthBody || !scroller || !weeks || !dateHeader) return;
+
+    monthBody.style.setProperty("--month-weeks", String(weeks));
+    const updateRowLimit = () => {
+      const eventHeight = Number.parseFloat(
+        getComputedStyle(monthBody).getPropertyValue("--month-event-height"),
+      );
+      if (!eventHeight) return;
+
+      // The calendar needs one line for the overflow link when more events exist.
+      const weekHeight = Math.floor(scroller.clientHeight / weeks);
+      monthBody.style.setProperty("--month-week-height", `${weekHeight}px`);
+      const availableHeight = weekHeight - dateHeader.offsetHeight - 2;
+      setMonthEventRows(Math.max(1, Math.floor(availableHeight / eventHeight)));
+    };
+
+    const observer = new ResizeObserver(updateRowLimit);
+    observer.observe(scroller);
+    observer.observe(dateHeader);
+    return () => {
+      observer.disconnect();
+      monthBody.style.removeProperty("--month-weeks");
+      monthBody.style.removeProperty("--month-week-height");
+    };
+  }, [compactMonth, currentView, title, wrapRef]);
+  const capCompactEvents = compactMonth && monthEventRows >= 4;
   const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const stopOverflowActivation = (e: React.MouseEvent | React.KeyboardEvent) => {
+    // Stop activation before FullCalendar's more-link handler opens its popover.
+    if (currentView !== "dayGridMonth") return;
+    if (!(e.target instanceof Element) || !e.target.closest(".fc-daygrid-more-link")) return;
+    if ("key" in e && e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
   const onTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length !== 1) return;
     touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
@@ -57,7 +101,7 @@ export function Calendar({ revision = 0 }: CalendarProps) {
   };
 
   return (
-    <div className="sf-calendar flex h-full min-h-0 min-w-0 w-full flex-1 flex-col bg-base-100 p-3 pr-2 md:p-4 md:pr-3">
+    <div data-compact-month={compactMonth || undefined} className="sf-calendar flex h-full min-h-0 min-w-0 w-full flex-1 flex-col bg-base-100 p-3 pr-2 md:p-4 md:pr-3">
       {error && (
         <div role="alert" className="alert alert-error mb-3 shrink-0">
           <Text as="span" size="sm">
@@ -78,6 +122,8 @@ export function Calendar({ revision = 0 }: CalendarProps) {
       />
 
       <div
+        onClickCapture={stopOverflowActivation}
+        onKeyDownCapture={stopOverflowActivation}
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}
         ref={wrapRef}
@@ -100,6 +146,17 @@ export function Calendar({ revision = 0 }: CalendarProps) {
           }}
           eventDisplay="block"
           views={{
+            dayGridMonth: {
+              dayMaxEvents: capCompactEvents ? 3 : false,
+              dayMaxEventRows: capCompactEvents ? false : monthEventRows,
+              moreLinkContent: () => "…",
+              moreLinkHint: (count: number) => `ほか${count}件の予定`,
+              moreLinkDidMount: ({ el }: { el: HTMLElement }) => {
+                el.removeAttribute("tabindex");
+                el.removeAttribute("aria-expanded");
+                el.removeAttribute("aria-controls");
+              },
+            },
             timeGridWeek: { displayEventTime: false },
             timeGridDay: { displayEventTime: false },
           }}

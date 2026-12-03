@@ -157,6 +157,56 @@
   overflow: hidden;
 }
 
+.sf-calendar .fc-dayGridMonth-view .fc-daygrid-body {
+  --month-event-height: 20px;
+  --month-date-size: 1.75rem;
+  --month-date-padding: 4px;
+}
+
+.sf-calendar[data-compact-month] .fc-dayGridMonth-view .fc-daygrid-body {
+  --month-event-height: 16px;
+  --month-date-size: 1.5rem;
+  --month-date-padding: 0px;
+}
+
+.sf-calendar .fc-dayGridMonth-view .fc-daygrid-body tbody > tr {
+  height: calc(100% / var(--month-weeks, 6));
+}
+
+.sf-calendar .fc-dayGridMonth-view .fc-daygrid-day-number {
+  --month-date-space: calc(var(--month-week-height, 60px) - var(--month-event-height) - 2px);
+  padding: clamp(0px, (var(--month-date-space) - var(--month-date-size)) / 2, var(--month-date-padding));
+}
+
+.sf-calendar .fc-dayGridMonth-view .fc-daygrid-day-number > span {
+  width: var(--month-date-size);
+  height: clamp(0px, var(--month-date-space), var(--month-date-size));
+}
+
+.sf-calendar .fc-dayGridMonth-view .fc-daygrid-body-unbalanced .fc-daygrid-day-events {
+  margin-top: 0;
+  min-height: 0;
+}
+
+.sf-calendar .fc-dayGridMonth-view .fc-daygrid-day-events .fc-daygrid-event {
+  /* Leave space between events without increasing the measured row height. */
+  height: calc(var(--month-event-height) - 2px);
+  margin-block: 1px;
+  padding-block: 0;
+}
+
+.sf-calendar .fc-dayGridMonth-view .fc-daygrid-more-link {
+  height: var(--month-event-height);
+  margin-block: 0;
+  padding-block: 0;
+  line-height: var(--month-event-height);
+  cursor: default;
+}
+
+.sf-calendar .fc-dayGridMonth-view .fc-daygrid-more-link:hover {
+  background: transparent;
+}
+
 .sf-calendar .fc-timegrid .fc-daygrid-day-top,
 .sf-calendar .fc-timegrid .fc-daygrid-day-number,
 .sf-calendar .fc-timegrid .fc-event-time {
