@@ -86,6 +86,8 @@ export function EventDetailPopup({
                 value={draft.title}
                 onChange={(v) => update({ title: v })}
                 editing={editing}
+                multiline
+                maxLength={255}
               />
             </Text>
           </div>
@@ -109,11 +111,7 @@ export function EventDetailPopup({
               )}
               {!editing && (
                 <span>
-                  {formatEventDateTime(
-                    displayStart,
-                    displayEnd,
-                    draft.allDay,
-                  )}
+                  {formatEventDateTime(displayStart, displayEnd, draft.allDay)}
                 </span>
               )}
 
@@ -196,11 +194,7 @@ export function EventDetailPopup({
           {error && <p className="mt-2 text-xs text-error">{error}</p>}{" "}
           {editing && (
             <div className="modal-action">
-              <button
-                type="button"
-                className="btn h-10 w-30"
-                onClick={cancel}
-              >
+              <button type="button" className="btn h-10 w-30" onClick={cancel}>
                 キャンセル
               </button>
               <button
