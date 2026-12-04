@@ -186,7 +186,7 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
       let next = stateRef.current;
       for (const id of pending.draftIds) next = finishDraft(next, id, 'approved');
       commit({ ...next, pendingApproval: undefined });
-      if (mounted.current) { onEventCreated?.(); setNotice('予定を登録しました。'); }
+      if (mounted.current) onEventCreated?.();
     } catch (error) {
       const uncertain = !(error instanceof EventRequestError) || error.ambiguous;
       commit({ ...stateRef.current, pendingApproval: uncertain ? pending : undefined,
@@ -199,7 +199,12 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
 
   const approveSuggestion = async (messageId: string, events: ScheduleSuggestionEvent[],
     updates: ExistingEventUpdate[] = [], deletes: number[] = []) => runOperation(async () => {
-    if (stateRef.current.pendingApproval) throw new Error('先に登録結果を再確認してください。');
+    const pending = stateRef.current.pendingApproval;
+    if (pending) {
+      if (!events.some(e => pending.draftIds.includes(e.draft_id))) throw new Error('先に結果不明の予定を「追加する」で再確認してください。');
+      await performApproval(pending);
+      return;
+    }
     const message = presentHistory(stateRef.current).find(m => m.id === messageId);
     const editable = new Set(stateRef.current.drafts.filter(d => d.edit_state === 'editing'
       && !['saving', 'unknown'].includes(d.registration)).map(d => d.event.draft_id));
@@ -237,7 +242,13 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
   const shown = new Set(history.messages.flatMap(m => m.draftIds));
   const hiddenDrafts = history.drafts.filter(d => d.edit_state === 'editing' && !shown.has(d.event.draft_id));
   const target = history.drafts.find(d => d.event.draft_id === targetId && d.edit_state === 'editing');
-  const messages = useMemo(() => presentHistory(history, isSending), [history, isSending]);
+  const messages = useMemo(() => {
+    const presented = presentHistory(history, isSending);
+    const warning = storageWarning || (notice === '予定候補を更新しました。' ? '' : notice);
+    if (warning) presented.push({ ...makeMessage('assistant', warning), id: 'chat-notice',
+      suggestion: { events: [], clarification: null }, confirmationState: 'pending' });
+    return presented;
+  }, [history, isSending, notice, storageWarning]);
 
   return { messages, drafts: history.drafts, hiddenDrafts,
     clarification: history.clarification, chooseTarget, dismissClarification, target, startEditing,

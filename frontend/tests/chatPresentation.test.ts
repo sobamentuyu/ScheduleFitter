@@ -22,7 +22,7 @@ test('latest candidate data and hidden drafts reach the unchanged main card', ()
   history.messages = [];
   assert.equal(presentHistory(history)[0].suggestion.events.length, 2);
 });
-test('uncertain approval restores exact conflict-resolution request and locks card', () => {
+test('uncertain approval restores exact request and uses the existing failed-card retry', () => {
   const history = initial();
   history.drafts[0].registration = 'saving';
   history.pendingApproval = { draftIds: ['a'], creates: [{ ...event('a'), start_at: event('a').start_at!, end_at: event('a').end_at!, client_request_id: 'a' }],
@@ -30,7 +30,8 @@ test('uncertain approval restores exact conflict-resolution request and locks ca
   const loaded = parseHistory(serializeHistory(history, now + 1), now + 2);
   assert.deepEqual(loaded.pendingApproval, history.pendingApproval);
   assert.equal(loaded.drafts[0].registration, 'unknown');
-  assert.equal(presentHistory(loaded)[0].confirmationState, 'saving');
+  assert.equal(presentHistory(loaded)[0].confirmationState, 'failed');
+  assert.match(presentHistory(loaded)[0].errorMessage!, /前回の登録内容全体/);
   const malformed = JSON.parse(serializeHistory(history, now + 1));
   malformed.pendingApproval.creates[0].client_request_id = 'wrong';
   assert.throws(() => parseHistory(JSON.stringify(malformed), now + 2));

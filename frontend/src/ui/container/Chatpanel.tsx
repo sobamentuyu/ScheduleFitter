@@ -14,8 +14,6 @@ import { useVoiceInput } from "@/hooks/useVoiceInput.ts";
 import { Text } from "@/ui/common/Text.tsx";
 import { ScheduleConfirmationCard } from "@/ui/container/chat/ScheduleConfirmationCard.tsx";
 
-import { ChatHistoryControls } from "@/ui/container/chat/ChatHistoryControls.tsx";
-
 type ChatpanelProps = {
   userId: number;
   isMobile: boolean;
@@ -82,7 +80,6 @@ export function Chatpanel({ userId, isMobile, isOpen, onOpenChange, onEventCreat
 								</div>
 							);
 						})}
-						<ChatHistoryControls chat={chat} />
 						{chat.isSending && (
 							<div className="chat chat-start w-full">
 								<div className="chat-bubble inline-block max-w-[80%] bg-base-100">{readingSchedule}</div>
