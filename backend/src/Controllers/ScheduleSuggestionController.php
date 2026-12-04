@@ -6,11 +6,11 @@ use App\Http\Request;
 use App\Http\Response;
 use App\Http\ScheduleSuggestionApprovePayload;
 use App\Http\ScheduleSuggestionPayload;
-use App\Http\ScheduleSuggestionValidator;
-use App\Repositories\EventRepository;
 use App\Services\GeminiService;
-use DateTimeImmutable;
+use App\Repositories\EventRepository;
 use InvalidArgumentException;
+use App\Http\ScheduleConversation;
+use DateTimeImmutable;
 use RuntimeException;
 
 final class ScheduleSuggestionController
@@ -44,6 +44,8 @@ final class ScheduleSuggestionController
             }
 
             $payload = ScheduleSuggestionPayload::parse($request->body, $request->files);
+            $context = ScheduleConversation::parse($request->body);
+            $input = json_encode(['request' => $payload['request']] + $context, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
             $instructionPath = dirname(__DIR__) . '/Prompts/order.txt';
             $systemInstruction = file_get_contents($instructionPath);
 
@@ -65,7 +67,7 @@ final class ScheduleSuggestionController
                 $parts = $payload['request'] !== ''
                     ? [
                         ['text' => self::IMAGE_AND_TEXT_USER_PROMPT],
-                        ['text' => $payload['request']],
+                        ['text' => $input],
                         ['inlineData' => [
                             'mimeType' => $payload['mimeType'],
                             'data' => base64_encode($payload['bytes']),
@@ -73,6 +75,7 @@ final class ScheduleSuggestionController
                     ]
                     : [
                         ['text' => self::IMAGE_USER_PROMPT],
+                        ['text' => $input],
                         ['inlineData' => [
                             'mimeType' => $payload['mimeType'],
                             'data' => base64_encode($payload['bytes']),
@@ -86,7 +89,7 @@ final class ScheduleSuggestionController
                 );
             } else {
                 $rawSuggestion = $this->gemini->generateText(
-                    $payload['request'],
+                    $input,
                     $systemInstruction,
                     $generationConfig,
                 );
@@ -98,7 +101,7 @@ final class ScheduleSuggestionController
                 512,
                 JSON_THROW_ON_ERROR
             );
-            $suggestion = ScheduleSuggestionValidator::validate($suggestion);
+            $suggestion = ScheduleConversation::validateResponse($suggestion, $context);
 
             $repository = $this->repository;
             foreach ($suggestion['events'] as $index => $event) {
@@ -152,6 +155,23 @@ final class ScheduleSuggestionController
         try {
             $payload = ScheduleSuggestionApprovePayload::parse($request->body);
             $repository->beginTransaction();
+            $repository->lockApproval($userId);
+
+            // A lost response must not replay moves/deletes or conflict with its own creations.
+            $existingCreates = [];
+            foreach ($payload['creates'] as $create) {
+                $key = $create['client_request_id'] ?? null;
+                $existing = $key === null ? null : $repository->findByClientRequestId($userId, $key);
+                if ($existing !== null) $existingCreates[] = EventResource::from($existing);
+            }
+            if ($existingCreates !== []) {
+                if (count($existingCreates) !== count($payload['creates'])) {
+                    throw new InvalidArgumentException('登録済みの候補が含まれています。登録結果を確認してください。');
+                }
+                $repository->commit();
+                Response::json(['created' => $existingCreates, 'updated_count' => 0, 'deleted_count' => 0]);
+                return;
+            }
 
             foreach ($payload['deletes'] as $deleteId) {
                 if (!$repository->delete($deleteId, $userId)) {

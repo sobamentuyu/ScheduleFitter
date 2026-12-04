@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { useAuth } from "@/hooks/useAuth.ts";
 import { ConflictPreviewProvider } from "@/contexts/ConflictPreviewProvider.tsx";
 import { useIsMobile } from "@/hooks/useIsMobile.ts";
 import { Calendar } from "@/ui/container/calendar/Calendar.tsx";
 import { Chatpanel } from "@/ui/container/Chatpanel.tsx";
 
 export function Top() {
+  const { user } = useAuth();
   const isMobile = useIsMobile();
   const [isChatOpen, setIsChatOpen] = useState(() => !isMobile);
   const [calendarRevision, setCalendarRevision] = useState(0);
@@ -39,6 +41,8 @@ export function Top() {
     <ConflictPreviewProvider>
       <div ref={layoutRef} className="group relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-base-200 lg:flex-row">
         <Chatpanel
+          key={user?.id}
+          userId={user!.id}
           isMobile={isMobile}
           isOpen={isChatOpen}
           onOpenChange={setIsChatOpen}

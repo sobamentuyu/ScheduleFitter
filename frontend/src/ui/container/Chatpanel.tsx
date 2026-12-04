@@ -14,7 +14,10 @@ import { useVoiceInput } from "@/hooks/useVoiceInput.ts";
 import { Text } from "@/ui/common/Text.tsx";
 import { ScheduleConfirmationCard } from "@/ui/container/chat/ScheduleConfirmationCard.tsx";
 
+import { ChatHistoryControls } from "@/ui/container/chat/ChatHistoryControls.tsx";
+
 type ChatpanelProps = {
+  userId: number;
   isMobile: boolean;
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
@@ -23,8 +26,8 @@ type ChatpanelProps = {
 
 const readingSchedule = "予定を読み取っています…";
 
-export function Chatpanel({ isMobile, isOpen, onOpenChange, onEventCreated }: ChatpanelProps) {
-  const chat = useChat({ onEventCreated });
+export function Chatpanel({ userId, isMobile, isOpen, onOpenChange, onEventCreated }: ChatpanelProps) {
+  const chat = useChat({ userId, onEventCreated });
   const listRef = useChatScroll(chat.messages, chat.isSending, isOpen);
   const textareaHeight = isMobile
     ? chat.pendingImage ? "max-h-12" : "max-h-20"
@@ -73,12 +76,13 @@ export function Chatpanel({ isMobile, isOpen, onOpenChange, onEventCreated }: Ch
 									<div className={`chat w-full ${msg.role === 'user' ? 'chat-end' : 'chat-start'}`}>
 										<div className={`chat-bubble inline-block max-w-[80%] bg-base-100 ${imageUrl ? 'overflow-hidden p-1' : 'whitespace-pre-wrap break-words'}`}>
 											{imageUrl && <img src={imageUrl} alt="送信した画像" className="block max-h-52 max-w-full rounded-[1.1rem] object-contain" />}
-											{msg.type === 'schedule_confirmation' ? <ScheduleConfirmationCard state={msg.confirmationState} events={msg.suggestion.events} errorMessage={msg.errorMessage} onApprove={(selected, existingUpdates, existingDeletes) => void chat.approveSuggestion(msg.id, selected, existingUpdates, existingDeletes)} onCancel={() => chat.cancelSuggestion(msg.id)} /> : msg.text !== '' && <span className={imageUrl ? 'block px-3 py-2' : undefined}>{msg.text}</span>}
+											{msg.type === 'schedule_confirmation' ? <ScheduleConfirmationCard key={JSON.stringify(msg.suggestion.events)} state={msg.confirmationState} events={msg.suggestion.events} errorMessage={msg.errorMessage} onApprove={(selected, existingUpdates, existingDeletes) => void chat.approveSuggestion(msg.id, selected, existingUpdates, existingDeletes)} onCancel={() => chat.cancelSuggestion(msg.id)} /> : msg.text !== '' && <span className={imageUrl ? 'block px-3 py-2' : undefined}>{msg.text}</span>}
 										</div>
 									</div>
 								</div>
 							);
 						})}
+						<ChatHistoryControls chat={chat} />
 						{chat.isSending && (
 							<div className="chat chat-start w-full">
 								<div className="chat-bubble inline-block max-w-[80%] bg-base-100">{readingSchedule}</div>

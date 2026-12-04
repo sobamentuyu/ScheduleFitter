@@ -108,12 +108,15 @@ final class EventRepository
     public function create(array $data): array
     {
         $stmt = $this->pdo->prepare(
-            'INSERT INTO events (user_id, title, description, location, category, start_at, end_at, all_day)
-             VALUES (:user_id, :title, :description, :location, :category, :start_at, :end_at, :all_day)
+            'INSERT INTO events (user_id, title, description, location, category, start_at, end_at, all_day, client_request_id)
+             VALUES (:user_id, :title, :description, :location, :category, :start_at, :end_at, :all_day, :client_request_id)
+             ON CONFLICT (user_id, client_request_id)
+             DO UPDATE SET client_request_id = EXCLUDED.client_request_id
              RETURNING *'
         );
         $stmt->execute([
             'user_id' => $data['user_id'],
+            'client_request_id' => $data['client_request_id'] ?? null,
             'title' => $data['title'],
             'description' => $data['description'] ?? null,
             'location' => $data['location'] ?? null,
@@ -124,6 +127,21 @@ final class EventRepository
         ]);
 
         return $stmt->fetch();
+    }
+
+    /** Serialize approval retries before checking keys or applying conflict-resolution changes. */
+    public function lockApproval(int $userId): void
+    {
+        $stmt = $this->pdo->prepare('SELECT pg_advisory_xact_lock(73142, :user_id)');
+        $stmt->execute(['user_id' => $userId]);
+    }
+
+    public function findByClientRequestId(int $userId, string $requestId): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM events WHERE user_id = :user_id AND client_request_id = :request_id');
+        $stmt->execute(['user_id' => $userId, 'request_id' => $requestId]);
+        $row = $stmt->fetch();
+        return $row === false ? null : $row;
     }
 
     public function update(int $id, int $userId, array $data): ?array

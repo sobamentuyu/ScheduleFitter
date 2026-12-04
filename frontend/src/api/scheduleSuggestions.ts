@@ -1,8 +1,21 @@
+import type { ScheduleSuggestion, ScheduleSuggestionEvent } from '@/types/scheduleSuggestion.ts'
+import { validEvent, MAX_INPUT } from '@/utils/chatHistory.ts'
+import { EventRequestError } from '@/api/events.ts'
 import type { CalendarEvent, CreateEventPayload } from '@/types/event.ts'
-import type {
-  ExistingEventUpdate,
-  ScheduleSuggestion,
-} from '@/types/scheduleSuggestion.ts'
+import type { ExistingEventUpdate } from '@/types/scheduleSuggestion.ts'
+
+function contextPayload(request: string, events: ScheduleSuggestionEvent[], target: string | null) {
+  if ([...request].length > MAX_INPUT) throw new Error('入力は4,000文字以内にしてください。')
+  const editing_events = events.map(event => ({
+    draft_id: event.draft_id, context_notes: event.context_notes, edit_state: 'editing',
+    title: event.title, description: event.description, location: event.location, category: event.category,
+    start_at: event.start_at, end_at: event.end_at, all_day: event.all_day, missing_fields: event.missing_fields,
+  }))
+  if (events.length > 10 || new TextEncoder().encode(JSON.stringify(editing_events)).length > 32000) {
+    throw new Error('編集中の予定データが大きすぎます。不要な候補を取り消してください。')
+  }
+  return { request, editing_events, target_draft_id: target }
+}
 
 export type ApproveScheduleSuggestionPayload = {
   creates: CreateEventPayload[]
@@ -59,7 +72,7 @@ async function readSuggestionResponse(res: Response): Promise<ScheduleSuggestion
 
   if (!res.ok) {
     if (res.status === 401) {
-      throw new Error('ログインが必要です')
+      throw new EventRequestError('ログインが必要です', false)
     }
     if (res.status === 422) {
       throw new Error(body?.error ?? '入力内容を確認してください')
@@ -71,11 +84,17 @@ async function readSuggestionResponse(res: Response): Promise<ScheduleSuggestion
     throw new Error('予定を読み取れませんでした。もう一度送ってみてください。')
   }
 
+  if (!Array.isArray(body.suggestion.events) || !body.suggestion.events.every(validEvent)) {
+    throw new Error('予定データの形式が正しくありません。もう一度送信してください。')
+  }
+
   return body.suggestion
 }
 
 export async function createScheduleSuggestion(
   request: string,
+  events: ScheduleSuggestionEvent[] = [],
+  target: string | null = null,
 ): Promise<ScheduleSuggestion> {
   const res = await fetch(`${API_BASE}/api/schedule-suggestions`, {
     method: 'POST',
@@ -83,7 +102,7 @@ export async function createScheduleSuggestion(
     headers: {
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ request }),
+    body: JSON.stringify(contextPayload(request, events, target)),
   })
 
   return readSuggestionResponse(res)
@@ -92,9 +111,14 @@ export async function createScheduleSuggestion(
 export async function createScheduleSuggestionFromImage(
   file: File,
   request = '',
+  events: ScheduleSuggestionEvent[] = [],
+  target: string | null = null,
 ): Promise<ScheduleSuggestion> {
   const body = new FormData()
   body.append('image', file)
+  const context = contextPayload(request, events, target)
+  body.append('editing_events', JSON.stringify(context.editing_events))
+  if (target) body.append('target_draft_id', target)
   if (request !== '') {
     body.append('request', request)
   }
@@ -126,12 +150,12 @@ export async function approveScheduleSuggestion(
 
   if (!res.ok) {
     if (res.status === 401) {
-      throw new Error('ログインが必要です')
+      throw new EventRequestError('ログインが必要です', false)
     }
     if (res.status === 422) {
-      throw new Error(body?.error ?? '予定を保存できませんでした')
+      throw new EventRequestError(body?.error ?? '予定を保存できませんでした', false)
     }
-    throw new Error(body?.error ?? '予定を保存できませんでした')
+    throw new EventRequestError(body?.error ?? '予定を保存できませんでした', res.status >= 500)
   }
 
   if (!body || !Array.isArray(body.created)) {
