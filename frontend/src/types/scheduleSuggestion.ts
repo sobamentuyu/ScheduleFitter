@@ -27,7 +27,6 @@ export type ScheduleSuggestionEvent = {
 
 export type ScheduleSuggestion = {
 	events: ScheduleSuggestionEvent[];
-	clarification: { candidate_ids: string[]; request: string } | null;
 };
 
 export type ExistingEventUpdate = {

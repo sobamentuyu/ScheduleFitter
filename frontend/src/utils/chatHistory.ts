@@ -5,7 +5,7 @@ export const HISTORY_TTL = 48 * 60 * 60 * 1000;
 export const MAX_MESSAGES = 20;
 export const MAX_DRAFTS = 10;
 export const MAX_INPUT = 4000;
-export const emptyHistory = (): ChatHistory => ({ version: 1, messages: [], drafts: [], clarification: null });
+export const emptyHistory = (): ChatHistory => ({ version: 1, messages: [], drafts: [] });
 export const historyKey = (userId: number) => `schedulefitter:chat:v1:${userId}`;
 const alive = (date: string, now: number) => Number.isFinite(Date.parse(date)) && Date.parse(date) <= now && now - Date.parse(date) < HISTORY_TTL;
 
@@ -17,14 +17,8 @@ export function pruneHistory(state: ChatHistory, now = Date.now()): ChatHistory 
     .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)).slice(0, MAX_DRAFTS);
   const keep = new Set(editing.map(d => d.event.draft_id));
   const drafts = fresh.filter(d => keep.has(d.event.draft_id) || (d.edit_state === 'completed' && referenced.has(d.event.draft_id)));
-  let clarification = state.clarification;
-  if (clarification) {
-    const candidateIds = clarification.candidateIds.filter(id => keep.has(id));
-    clarification = alive(clarification.updatedAt, now) && candidateIds.length > 0
-      ? { ...clarification, candidateIds } : null;
-  }
   const pendingApproval = state.pendingApproval?.draftIds.some(id => keep.has(id)) ? state.pendingApproval : undefined;
-  return { version: 1, messages, drafts, clarification, ...(pendingApproval ? { pendingApproval } : {}) };
+  return { version: 1, messages, drafts, ...(pendingApproval ? { pendingApproval } : {}) };
 }
 
 export function makeMessage(role: ChatMessage['role'], text: string, now = Date.now(), imageUrl?: string): ChatMessage {
@@ -34,11 +28,6 @@ export function makeMessage(role: ChatMessage['role'], text: string, now = Date.
 
 export function mergeSuggestion(state: ChatHistory, suggestion: ScheduleSuggestion, now = Date.now()): ChatHistory {
   const timestamp = new Date(now).toISOString();
-  if (suggestion.clarification) {
-    return pruneHistory({ ...state, clarification: {
-      request: suggestion.clarification.request, candidateIds: suggestion.clarification.candidate_ids, updatedAt: timestamp,
-    } }, now);
-  }
   const drafts = [...state.drafts];
   const changed = new Set<string>();
   const newIds: string[] = [];
@@ -61,7 +50,7 @@ export function mergeSuggestion(state: ChatHistory, suggestion: ScheduleSuggesti
   } else if (!suggestion.events.length) {
     messages = [...messages, makeMessage('assistant', '予定を読み取れませんでした。画像や文章に予定の情報があるか確認してください。', now)];
   }
-  return pruneHistory({ ...state, drafts, messages, clarification: null }, now);
+  return pruneHistory({ ...state, drafts, messages }, now);
 }
 
 export function finishDraft(state: ChatHistory, id: string, outcome: 'approved' | 'cancelled', now = Date.now()): ChatHistory {
@@ -115,12 +104,6 @@ export function parseHistory(raw: string, now = Date.now()): ChatHistory {
       outcome: d.outcome as Draft['outcome'], registration: d.registration === 'saving' ? 'unknown' : d.registration as Draft['registration'] };
   });
   if (new Set(drafts.map(d => d.event.draft_id)).size !== drafts.length) throw new Error('Duplicate drafts');
-  let clarification: ChatHistory['clarification'] = null;
-  if (value.clarification !== null) {
-    const c = value.clarification;
-    if (!record(c) || typeof c.request !== 'string' || [...c.request].length > MAX_INPUT || !stringList(c.candidateIds) || !date(c.updatedAt)) throw new Error('Invalid clarification');
-    clarification = { request: c.request, candidateIds: c.candidateIds, updatedAt: c.updatedAt };
-  }
   const pending = value.pendingApproval;
   if (pending !== undefined) {
     const draftIds = record(pending) && stringList(pending.draftIds) ? pending.draftIds : [];
@@ -133,7 +116,7 @@ export function parseHistory(raw: string, now = Date.now()): ChatHistory {
         && date(e.start_at) && date(e.end_at) && typeof e.all_day === 'boolean')
       || !Array.isArray(pending.deletes) || !pending.deletes.every(id => Number.isInteger(id) && id > 0)) throw new Error('Invalid pending approval');
   }
-  return pruneHistory({ version: 1, messages, drafts, clarification,
+  return pruneHistory({ version: 1, messages, drafts,
     ...(pending ? { pendingApproval: pending as ChatHistory['pendingApproval'] } : {}) }, now);
 }
 

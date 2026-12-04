@@ -17,7 +17,6 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
   const [storageWarning, setStorageWarning] = useState('');
   const [message, setMessage] = useState('');
   const [pendingImage, setPendingImage] = useState<PendingImage | null>(null);
-  const [targetId, setTargetId] = useState<string | null>(null);
   const [isSending, setIsSending] = useState(false);
   const busy = useRef(false);
   const mounted = useRef(true);
@@ -128,18 +127,15 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
     setPendingImage({ file, url });
   };
 
-  const submit = async (text: string, target: string | null, image: PendingImage | null, retryChoice = false) => {
+  const submit = async (text: string, image: PendingImage | null) => {
     const current = pruneHistory(stateRef.current);
     const context = editingEvents(current);
-    if (target && !context.some(e => e.draft_id === target)) throw new Error('対象の予定は削除・完了済み、または登録結果の確認待ちです。');
-    if (!retryChoice) {
-      commit({ ...current, clarification: null, messages: [...current.messages, makeMessage('user', text || '画像を送信しました', Date.now(), image?.url)] });
-      setMessage('');
-      setPendingImage(null);
-    }
+    commit({ ...current, messages: [...current.messages, makeMessage('user', text || '画像を送信しました', Date.now(), image?.url)] });
+    setMessage('');
+    setPendingImage(null);
     const result = image
-      ? await createScheduleSuggestionFromImage(image.file, text, context, target)
-      : await createScheduleSuggestion(text, context, target);
+      ? await createScheduleSuggestionFromImage(image.file, text, context)
+      : await createScheduleSuggestion(text, context);
     if (!mounted.current) return;
     const latest = pruneHistory(stateRef.current);
     // Never resurrect a draft that expired during the request.
@@ -149,30 +145,16 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
     const before = new Set([...latest.drafts.filter(d => d.edit_state === 'editing').map(d => d.event.draft_id), ...result.events.map(e => e.draft_id)]);
     const merged = mergeSuggestion(latest, result);
     commit(merged);
-    setTargetId(null);
     if (before.size > 10) setNotice('編集中の予定が10件を超えたため、最終更新が古い候補を削除しました。');
-    else if (result.events.length && !result.clarification) setNotice('予定候補を更新しました。');
+    else if (result.events.length) setNotice('予定候補を更新しました。');
   };
 
   const sendMessage = async () => {
     const text = message.trim();
     if ([...text].length > MAX_INPUT) { setNotice('入力は4,000文字以内にしてください。'); return; }
     if (!text && !pendingImage) return;
-    await runOperation(() => submit(text, targetId, pendingImage));
+    await runOperation(() => submit(text, pendingImage));
   };
-  const chooseTarget = async (id: string) => runOperation(async () => {
-    const waiting = pruneHistory(stateRef.current).clarification;
-    if (!waiting || !waiting.candidateIds.includes(id)) throw new Error('選択待ちの予定が見つかりません。');
-    await submit(waiting.request, id, null, true);
-  });
-  const startEditing = (id: string) => {
-    if (busy.current) return;
-    const draft = pruneHistory(stateRef.current).drafts.find(d => d.event.draft_id === id);
-    if (!draft || draft.edit_state !== 'editing' || ['unknown', 'saving'].includes(draft.registration)) return;
-    setTargetId(id);
-    setNotice('変更内容を入力してください。');
-  };
-
   const performApproval = async (pending: NonNullable<ChatHistory['pendingApproval']>) => {
     const before = stateRef.current;
     const saving: ChatHistory = { ...before, pendingApproval: pending,
@@ -232,27 +214,18 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
     commit(next);
   });
 
-  const cancelDraft = async (id: string) => runOperation(async () => {
-    const draft = pruneHistory(stateRef.current).drafts.find(d => d.event.draft_id === id);
-    if (!draft || draft.edit_state !== 'editing' || ['saving', 'unknown'].includes(draft.registration)) return;
-    commit(finishDraft(stateRef.current, id, 'cancelled'));
-    if (targetId === id) setTargetId(null);
-  });
-  const dismissClarification = async () => runOperation(async () => { commit({ ...stateRef.current, clarification: null }); });
   const shown = new Set(history.messages.flatMap(m => m.draftIds));
   const hiddenDrafts = history.drafts.filter(d => d.edit_state === 'editing' && !shown.has(d.event.draft_id));
-  const target = history.drafts.find(d => d.event.draft_id === targetId && d.edit_state === 'editing');
   const messages = useMemo(() => {
     const presented = presentHistory(history, isSending);
     const warning = storageWarning || (notice === '予定候補を更新しました。' ? '' : notice);
     if (warning) presented.push({ ...makeMessage('assistant', warning), id: 'chat-notice',
-      suggestion: { events: [], clarification: null }, confirmationState: 'pending' });
+      suggestion: { events: [] }, confirmationState: 'pending' });
     return presented;
   }, [history, isSending, notice, storageWarning]);
 
   return { messages, drafts: history.drafts, hiddenDrafts,
-    clarification: history.clarification, chooseTarget, dismissClarification, target, startEditing,
-    clearTarget: () => setTargetId(null), message, setMessage, pendingImage, attachImage, clearPendingImage,
-    sendMessage, approveSuggestion, cancelSuggestion, retryApproval, pendingApproval: history.pendingApproval, cancelDraft, isSending, notice, storageWarning,
+    message, setMessage, pendingImage, attachImage, clearPendingImage,
+    sendMessage, approveSuggestion, cancelSuggestion, retryApproval, pendingApproval: history.pendingApproval, isSending, notice, storageWarning,
     inputTooLong: [...message.trim()].length > MAX_INPUT };
 }

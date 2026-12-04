@@ -29,16 +29,10 @@ export type Draft = {
   registration: 'idle' | 'saving' | 'failed' | 'unknown';
   updatedAt: string;
 };
-export type PendingClarification = {
-  request: string;
-  candidateIds: string[];
-  updatedAt: string;
-};
 export type ChatHistory = {
   version: 1;
   messages: ChatMessage[];
   drafts: Draft[];
-  clarification: PendingClarification | null;
   pendingApproval?: {
     draftIds: string[];
     creates: CreateEventPayload[];

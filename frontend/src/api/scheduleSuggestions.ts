@@ -4,7 +4,7 @@ import { EventRequestError } from '@/api/events.ts'
 import type { CalendarEvent, CreateEventPayload } from '@/types/event.ts'
 import type { ExistingEventUpdate } from '@/types/scheduleSuggestion.ts'
 
-function contextPayload(request: string, events: ScheduleSuggestionEvent[], target: string | null) {
+function contextPayload(request: string, events: ScheduleSuggestionEvent[]) {
   if ([...request].length > MAX_INPUT) throw new Error('入力は4,000文字以内にしてください。')
   const editing_events = events.map(event => ({
     draft_id: event.draft_id, context_notes: event.context_notes, edit_state: 'editing',
@@ -14,7 +14,7 @@ function contextPayload(request: string, events: ScheduleSuggestionEvent[], targ
   if (events.length > 10 || new TextEncoder().encode(JSON.stringify(editing_events)).length > 32000) {
     throw new Error('編集中の予定データが大きすぎます。不要な候補を取り消してください。')
   }
-  return { request, editing_events, target_draft_id: target }
+  return { request, editing_events }
 }
 
 export type ApproveScheduleSuggestionPayload = {
@@ -94,7 +94,6 @@ async function readSuggestionResponse(res: Response): Promise<ScheduleSuggestion
 export async function createScheduleSuggestion(
   request: string,
   events: ScheduleSuggestionEvent[] = [],
-  target: string | null = null,
 ): Promise<ScheduleSuggestion> {
   const res = await fetch(`${API_BASE}/api/schedule-suggestions`, {
     method: 'POST',
@@ -102,7 +101,7 @@ export async function createScheduleSuggestion(
     headers: {
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify(contextPayload(request, events, target)),
+    body: JSON.stringify(contextPayload(request, events)),
   })
 
   return readSuggestionResponse(res)
@@ -112,13 +111,11 @@ export async function createScheduleSuggestionFromImage(
   file: File,
   request = '',
   events: ScheduleSuggestionEvent[] = [],
-  target: string | null = null,
 ): Promise<ScheduleSuggestion> {
   const body = new FormData()
   body.append('image', file)
-  const context = contextPayload(request, events, target)
+  const context = contextPayload(request, events)
   body.append('editing_events', JSON.stringify(context.editing_events))
-  if (target) body.append('target_draft_id', target)
   if (request !== '') {
     body.append('request', request)
   }

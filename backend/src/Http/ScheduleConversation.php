@@ -36,41 +36,21 @@ final class ScheduleConversation
                 unset($validated['status']);
                 $context[$id] = ['draft_id' => $id, 'context_notes' => $notes] + $validated;
             }
-            $target = $body['target_draft_id'] ?? null;
-            if ($target !== null && (!is_string($target) || !isset($context[$target]))) {
-                throw new InvalidArgumentException('修正対象の予定が見つかりません。');
-            }
-            return ['editing_events' => array_values($context), 'target_draft_id' => $target];
+            return ['editing_events' => array_values($context)];
         } catch (\JsonException | UnexpectedValueException | \TypeError $e) {
             throw new InvalidArgumentException('編集中の予定データが不正です。', 0, $e);
         }
     }
 
-    /** The model returns only new/changed candidates, or a clarification, never both. */
+    /** The model returns only new/changed candidates. */
     public static function validateResponse(mixed $data, array $context): array
     {
         if (!is_array($data) || !isset($data['events']) || !is_array($data['events'])
             || !array_is_list($data['events']) || count($data['events']) > 50
-            || array_diff(array_keys($data), ['events', 'clarification']) !== []) {
+            || array_diff(array_keys($data), ['events']) !== []) {
             throw new UnexpectedValueException('Invalid conversation response.');
         }
         $known = array_column($context['editing_events'], null, 'draft_id');
-        $target = $context['target_draft_id'];
-        $clarification = $data['clarification'] ?? null;
-        if ($clarification !== null) {
-            $ids = $clarification['candidate_ids'] ?? null;
-            $request = $clarification['request'] ?? null;
-            if ($target !== null || $data['events'] !== [] || !is_array($ids) || !array_is_list($ids)
-                || count($ids) < 2 || count($ids) > 10 || !is_string($request)
-                || trim($request) === '' || mb_strlen($request) > 4000) {
-                throw new UnexpectedValueException('Invalid clarification.');
-            }
-            foreach ($ids as $id) {
-                if (!is_string($id) || !isset($known[$id])) throw new UnexpectedValueException('Unknown clarification candidate.');
-            }
-            if (count(array_unique($ids)) !== count($ids)) throw new UnexpectedValueException('Duplicate clarification candidate.');
-            return ['events' => [], 'clarification' => ['candidate_ids' => $ids, 'request' => $request]];
-        }
         $metadata = [];
         $seen = [];
         foreach ($data['events'] as &$event) {
@@ -79,14 +59,12 @@ final class ScheduleConversation
             if ($id !== null && (!is_string($id) || !isset($known[$id]) || isset($seen[$id]))) {
                 throw new UnexpectedValueException('Invalid draft reference.');
             }
-            if ($target !== null && $id !== $target) throw new UnexpectedValueException('The response changed another draft.');
             if ($id !== null) $seen[$id] = true;
             $notes = self::notes($event['context_notes'] ?? '');
             $metadata[] = ['draft_id' => $id ?? bin2hex(random_bytes(16)), 'context_notes' => $notes];
             unset($event['draft_id'], $event['context_notes']);
         }
         unset($event);
-        unset($data['clarification']);
         $result = ScheduleSuggestionValidator::validate($data);
         foreach ($result['events'] as $index => &$event) {
             $event = $metadata[$index] + $event;
@@ -95,7 +73,6 @@ final class ScheduleConversation
             }
         }
         unset($event);
-        $result['clarification'] = null;
         return $result;
     }
 

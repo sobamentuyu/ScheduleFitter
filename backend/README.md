@@ -41,10 +41,10 @@ docker compose exec -T backend php -r 'require "vendor/autoload.php"; App\Config
 ### チャットの継続と保存
 
 - 履歴はブラウザのlocalStorageにユーザーID別で保存し、サーバーには保存しません。表示20要素、編集中10候補、最終更新から48時間。画像本体や画像URLは保存しません。
-- `POST /api/schedule-suggestions` は `request` に加え、`editing_events`（最大10件・UTF-8で32,000バイト）と任意の `target_draft_id` を受け取ります。画像送信時は `editing_events` をJSON文字列としてmultipartに含めます。
+- `POST /api/schedule-suggestions` は `request` に加え、`editing_events`（最大10件・UTF-8で32,000バイト） を受け取ります。画像送信時は `editing_events` をJSON文字列としてmultipartに含めます。
 - 各候補は `draft_id`、`edit_state: "editing"`、未確定の事実を保持する `context_notes` と従来の予定フィールドを持ちます。表示履歴や完了済み候補はAIへ送りません。
 - 応答は新規・変更した候補だけを `suggestion.events` に返します。既存候補はIDで更新し、未出力の候補は維持します。
-- 修正対象が曖昧なら `events: []` と `clarification: { candidate_ids, request }` を返します。選択後に対象IDと保留入力を再送します。通常の `clarification` は `null` です。
+- 対象選択・確認待ち・保留入力の再送は行いません。修正対象が特定できない場合は候補を変更せず `events: []` を返します。
 - 登録成功・取消で候補を完了にします。通信切断などで登録結果が不明な場合は編集・取消を止め、同じ登録キーで結果を再確認します。
 
 追加テスト（リポジトリのルートから）：

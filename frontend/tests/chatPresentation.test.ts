@@ -8,7 +8,7 @@ const now = Date.parse('2026-12-01T10:00:00Z');
 const event = (id: string): ScheduleSuggestionEvent => ({ draft_id: id, context_notes: '', title: id,
   description: null, location: null, category: null, start_at: '2026-12-10T10:00:00+09:00',
   end_at: '2026-12-10T11:00:00+09:00', all_day: false, missing_fields: [], status: 'ready', conflicts: null });
-const initial = () => mergeSuggestion(emptyHistory(), { events: [event('a'), event('b')], clarification: null }, now);
+const initial = () => mergeSuggestion(emptyHistory(), { events: [event('a'), event('b')] }, now);
 
 test('main card contract preserves unselected drafts after partial approval', () => {
   const history = finishDraft(initial(), 'a', 'approved', now + 1);
@@ -17,7 +17,7 @@ test('main card contract preserves unselected drafts after partial approval', ()
   assert.deepEqual(messages.find(m => m.confirmationState === 'approved')?.draftIds, ['a']);
 });
 test('latest candidate data and hidden drafts reach the unchanged main card', () => {
-  const history = mergeSuggestion(initial(), { events: [{ ...event('a'), location: '大学' }], clarification: null }, now + 1);
+  const history = mergeSuggestion(initial(), { events: [{ ...event('a'), location: '大学' }] }, now + 1);
   assert.equal(presentHistory(history)[0].suggestion.events[0].location, '大学');
   history.messages = [];
   assert.equal(presentHistory(history)[0].suggestion.events.length, 2);
