@@ -59,7 +59,7 @@ export function mergeSuggestion(state: ChatHistory, suggestion: ScheduleSuggesti
   if (newIds.length) {
     messages = [...messages, { ...makeMessage('assistant', '予定として読み取りました', now), type: 'schedule_confirmation', draftIds: newIds }];
   } else if (!suggestion.events.length) {
-    messages = [...messages, makeMessage('assistant', '予定の追加・変更はありませんでした。', now)];
+    messages = [...messages, makeMessage('assistant', '予定を読み取れませんでした。画像や文章に予定の情報があるか確認してください。', now)];
   }
   return pruneHistory({ ...state, drafts, messages, clarification: null }, now);
 }
