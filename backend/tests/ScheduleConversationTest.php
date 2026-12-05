@@ -20,7 +20,8 @@ rejects(fn() => ScheduleConversation::parse(['editing_events' => [array_replace(
 rejects(fn() => ScheduleConversation::parse(['editing_events' => [$one, $one]]));
 rejects(fn() => ScheduleConversation::parse(['editing_events' => array_fill(0, 11, $one)]));
 rejects(fn() => ScheduleConversation::parse(['editing_events' => 'bad json']));
-rejects(fn() => ScheduleConversation::parse(['editing_events' => str_repeat(' ', 32001)]));
+$large = array_replace($one, ['context_notes' => str_repeat('補足', 20000), 'description' => str_repeat('説明', 3000)]);
+assert(ScheduleConversation::parse(['editing_events' => [$large]])['editing_events'][0]['description'] === $large['description']);
 $update = ['draft_id' => 'draft-1', 'context_notes' => $one['context_notes']] + eventData();
 $result = ScheduleConversation::validateResponse(['events' => [$update]], $context);
 assert(count($result['events']) === 1); // Unchanged draft-2 must not be repeated.
@@ -33,4 +34,8 @@ rejects(fn() => ScheduleConversation::validateResponse(array_replace($ambiguous,
 rejects(fn() => ScheduleConversation::validateResponse(['events' => [array_replace($update, ['draft_id' => 'unknown'])]], $context));
 $new = ScheduleConversation::validateResponse(['events' => [eventData()]], ScheduleConversation::parse([]));
 assert(strlen($new['events'][0]['draft_id']) === 32);
+$many = ScheduleConversation::validateResponse(['events' => array_fill(0, 51, eventData())], ScheduleConversation::parse([]));
+assert(count($many['events']) === 51);
+$longResponse = ScheduleConversation::validateResponse(['events' => [array_replace(eventData(), ['description' => str_repeat('説明', 3000)])]], ScheduleConversation::parse([]));
+assert(mb_strlen($longResponse['events'][0]['description']) === 6000);
 echo "ScheduleConversation tests passed\n";

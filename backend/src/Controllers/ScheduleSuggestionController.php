@@ -6,11 +6,11 @@ use App\Http\Request;
 use App\Http\Response;
 use App\Http\ScheduleSuggestionApprovePayload;
 use App\Http\ScheduleSuggestionPayload;
-use App\Services\GeminiService;
-use App\Repositories\EventRepository;
-use InvalidArgumentException;
 use App\Http\ScheduleConversation;
+use App\Repositories\EventRepository;
+use App\Services\GeminiService;
 use DateTimeImmutable;
+use InvalidArgumentException;
 use RuntimeException;
 
 final class ScheduleSuggestionController
@@ -155,23 +155,6 @@ final class ScheduleSuggestionController
         try {
             $payload = ScheduleSuggestionApprovePayload::parse($request->body);
             $repository->beginTransaction();
-            $repository->lockApproval($userId);
-
-            // A lost response must not replay moves/deletes or conflict with its own creations.
-            $existingCreates = [];
-            foreach ($payload['creates'] as $create) {
-                $key = $create['client_request_id'] ?? null;
-                $existing = $key === null ? null : $repository->findByClientRequestId($userId, $key);
-                if ($existing !== null) $existingCreates[] = EventResource::from($existing);
-            }
-            if ($existingCreates !== []) {
-                if (count($existingCreates) !== count($payload['creates'])) {
-                    throw new InvalidArgumentException('登録済みの候補が含まれています。登録結果を確認してください。');
-                }
-                $repository->commit();
-                Response::json(['created' => $existingCreates, 'updated_count' => 0, 'deleted_count' => 0]);
-                return;
-            }
 
             foreach ($payload['deletes'] as $deleteId) {
                 if (!$repository->delete($deleteId, $userId)) {

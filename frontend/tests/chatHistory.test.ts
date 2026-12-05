@@ -56,14 +56,13 @@ test('a batch over 10 keeps the last candidates when timestamps tie', () => {
   assert(state.drafts.some(d => d.event.draft_id === 'batch-11'));
 });
 
-test('completed and uncertain candidates cannot be overwritten by model responses', () => {
+test('completed candidates cannot be overwritten by model responses', () => {
   let state = mergeSuggestion(initial(), { events: [event('draft-2')] }, now);
   state = finishDraft(state, 'draft-1', 'approved', now + 1);
-  state.drafts[1].registration = 'unknown';
   const result = mergeSuggestion(state, { events: [{ ...event(), location: '変更' }, { ...event('draft-2'), location: '変更' }] }, now + 2);
   assert.equal(result.drafts[0].event.location, null);
   assert.equal(result.drafts[0].edit_state, 'completed');
-  assert.equal(result.drafts[1].event.location, null);
+  assert.equal(result.drafts[1].event.location, '変更');
 });
 
 test('legacy clarification is discarded without losing messages or drafts', () => {
@@ -74,14 +73,18 @@ test('legacy clarification is discarded without losing messages or drafts', () =
   assert.equal('clarification' in JSON.parse(serializeHistory(restored, now)), false);
 });
 
-test('partial success remains completed, saving on reload becomes uncertain', () => {
+test('legacy registration state is discarded while completed and editing drafts survive', () => {
   const state = mergeSuggestion(initial(), { events: [event('draft-2')] }, now);
-  state.drafts[1].registration = 'saving';
   const result = finishDraft(state, 'draft-1', 'approved', now + 100);
-  const loaded = parseHistory(serializeHistory(result, now + 100), now + 200);
+  const legacy = JSON.parse(serializeHistory(result, now + 100));
+  legacy.drafts[1].registration = 'unknown';
+  legacy.pendingApproval = { draftIds: ['draft-2'], creates: [], updates: [], deletes: [] };
+  const loaded = parseHistory(JSON.stringify(legacy), now + 200);
   assert.equal(loaded.drafts[0].edit_state, 'completed');
   assert.equal(loaded.drafts[0].outcome, 'approved');
-  assert.equal(loaded.drafts[1].registration, 'unknown');
+  assert.equal(loaded.drafts[1].edit_state, 'editing');
+  assert.equal('registration' in loaded.drafts[1], false);
+  assert.equal('pendingApproval' in loaded, false);
 });
 
 test('malformed storage is rejected; users are isolated; unavailable storage is handled', () => {

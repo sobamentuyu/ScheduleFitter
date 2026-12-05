@@ -16,7 +16,6 @@ export type CalendarEvent = {
 };
 
 export type CreateEventPayload = {
-  client_request_id?: string;
   title: string;
   description: string | null;
   location: string | null;

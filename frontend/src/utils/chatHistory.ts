@@ -4,7 +4,6 @@ import type { ScheduleSuggestion, ScheduleSuggestionEvent } from '../types/sched
 export const HISTORY_TTL = 48 * 60 * 60 * 1000;
 export const MAX_MESSAGES = 20;
 export const MAX_DRAFTS = 10;
-export const MAX_INPUT = 4000;
 export const emptyHistory = (): ChatHistory => ({ version: 1, messages: [], drafts: [] });
 export const historyKey = (userId: number) => `schedulefitter:chat:v1:${userId}`;
 const alive = (date: string, now: number) => Number.isFinite(Date.parse(date)) && Date.parse(date) <= now && now - Date.parse(date) < HISTORY_TTL;
@@ -17,8 +16,7 @@ export function pruneHistory(state: ChatHistory, now = Date.now()): ChatHistory 
     .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)).slice(0, MAX_DRAFTS);
   const keep = new Set(editing.map(d => d.event.draft_id));
   const drafts = fresh.filter(d => keep.has(d.event.draft_id) || (d.edit_state === 'completed' && referenced.has(d.event.draft_id)));
-  const pendingApproval = state.pendingApproval?.draftIds.some(id => keep.has(id)) ? state.pendingApproval : undefined;
-  return { version: 1, messages, drafts, ...(pendingApproval ? { pendingApproval } : {}) };
+  return { version: 1, messages, drafts };
 }
 
 export function makeMessage(role: ChatMessage['role'], text: string, now = Date.now(), imageUrl?: string): ChatMessage {
@@ -35,11 +33,11 @@ export function mergeSuggestion(state: ChatHistory, suggestion: ScheduleSuggesti
     const index = drafts.findIndex(d => d.event.draft_id === event.draft_id);
     if (index >= 0) {
       const old = drafts[index];
-      if (old.edit_state !== 'editing' || ['saving', 'unknown'].includes(old.registration)) continue;
+      if (old.edit_state !== 'editing') continue;
       if (JSON.stringify(old.event) === JSON.stringify(event)) continue;
-      drafts[index] = { ...old, event, updatedAt: timestamp, registration: 'idle' };
+      drafts[index] = { ...old, event, updatedAt: timestamp };
     } else {
-      drafts.push({ event, edit_state: 'editing', outcome: null, registration: 'idle', updatedAt: timestamp });
+      drafts.push({ event, edit_state: 'editing', outcome: null, updatedAt: timestamp });
       newIds.push(event.draft_id);
     }
     changed.add(event.draft_id);
@@ -56,7 +54,7 @@ export function mergeSuggestion(state: ChatHistory, suggestion: ScheduleSuggesti
 export function finishDraft(state: ChatHistory, id: string, outcome: 'approved' | 'cancelled', now = Date.now()): ChatHistory {
   const updatedAt = new Date(now).toISOString();
   return pruneHistory({ ...state,
-    drafts: state.drafts.map(d => d.event.draft_id === id ? { ...d, edit_state: 'completed', outcome, registration: 'idle', updatedAt } : d),
+    drafts: state.drafts.map(d => d.event.draft_id === id ? { ...d, edit_state: 'completed', outcome, updatedAt } : d),
     messages: state.messages.map(m => m.draftIds.includes(id) ? { ...m, updatedAt } : m),
   }, now);
 }
@@ -75,7 +73,7 @@ const date = (v: unknown): v is string => typeof v === 'string' && Number.isFini
 
 export function validEvent(v: unknown): v is ScheduleSuggestionEvent {
   if (!record(v) || typeof v.draft_id !== 'string' || !/^[a-zA-Z0-9-]{1,64}$/.test(v.draft_id)
-    || typeof v.title !== 'string' || typeof v.context_notes !== 'string' || v.context_notes.length > 2000
+    || typeof v.title !== 'string' || typeof v.context_notes !== 'string'
     || typeof v.all_day !== 'boolean' || !stringList(v.missing_fields)
     || !['ready', 'needs_clarification'].includes(v.status as string)) return false;
   if (!['description', 'location', 'category'].every(k => v[k] === null || typeof v[k] === 'string')) return false;
@@ -98,26 +96,12 @@ export function parseHistory(raw: string, now = Date.now()): ChatHistory {
   const drafts: Draft[] = value.drafts.map(d => {
     if (!record(d) || !validEvent(d.event) || !date(d.updatedAt)
       || !['editing', 'completed'].includes(d.edit_state as string)
-      || !['idle', 'saving', 'failed', 'unknown'].includes(d.registration as string)
       || ![null, 'approved', 'cancelled'].includes(d.outcome as null | string)) throw new Error('Invalid draft');
     return { event: d.event, updatedAt: d.updatedAt, edit_state: d.edit_state as Draft['edit_state'],
-      outcome: d.outcome as Draft['outcome'], registration: d.registration === 'saving' ? 'unknown' : d.registration as Draft['registration'] };
+      outcome: d.outcome as Draft['outcome'] };
   });
   if (new Set(drafts.map(d => d.event.draft_id)).size !== drafts.length) throw new Error('Duplicate drafts');
-  const pending = value.pendingApproval;
-  if (pending !== undefined) {
-    const draftIds = record(pending) && stringList(pending.draftIds) ? pending.draftIds : [];
-    if (!record(pending) || !stringList(pending.draftIds) || !pending.draftIds.length
-      || !Array.isArray(pending.creates) || pending.creates.length !== pending.draftIds.length
-      || !pending.creates.every((e, i) => record(e) && e.client_request_id === draftIds[i]
-        && typeof e.title === 'string' && date(e.start_at) && date(e.end_at) && typeof e.all_day === 'boolean'
-        && ['description', 'location', 'category'].every(k => e[k] === null || typeof e[k] === 'string'))
-      || !Array.isArray(pending.updates) || !pending.updates.every(e => record(e) && Number.isInteger(e.id)
-        && date(e.start_at) && date(e.end_at) && typeof e.all_day === 'boolean')
-      || !Array.isArray(pending.deletes) || !pending.deletes.every(id => Number.isInteger(id) && id > 0)) throw new Error('Invalid pending approval');
-  }
-  return pruneHistory({ version: 1, messages, drafts,
-    ...(pending ? { pendingApproval: pending as ChatHistory['pendingApproval'] } : {}) }, now);
+  return pruneHistory({ version: 1, messages, drafts }, now);
 }
 
 export function readHistory(userId: number): { history: ChatHistory; warning: string } {
@@ -139,5 +123,5 @@ export function writeHistory(userId: number, state: ChatHistory): boolean {
 }
 
 export function editingEvents(state: ChatHistory): ScheduleSuggestionEvent[] {
-  return pruneHistory(state).drafts.filter(d => d.edit_state === 'editing' && !['unknown', 'saving'].includes(d.registration)).map(d => d.event);
+  return pruneHistory(state).drafts.filter(d => d.edit_state === 'editing').map(d => d.event);
 }

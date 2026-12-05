@@ -7,29 +7,21 @@ export type PresentedMessage = ChatMessage & {
   errorMessage?: string;
 };
 
-// Adapt the persisted model to main's existing card contract without changing its UI.
-export function presentHistory(history: ChatHistory, busy = false): PresentedMessage[] {
-  const card = (message: ChatMessage, drafts: Draft[], suffix = ''): PresentedMessage => ({
-    ...message, id: message.id + suffix, draftIds: drafts.map(d => d.event.draft_id),
-    suggestion: { events: drafts.map(d => {
-      const request = d.registration === 'unknown' ? history.pendingApproval?.creates.find(e => e.client_request_id === d.event.draft_id) : undefined;
-      return request ? { ...d.event, ...request, status: 'ready' as const, conflicts: null } : d.event;
-    }) },
-    confirmationState: drafts.every(d => d.outcome === 'approved') ? 'approved'
-      : drafts.every(d => d.outcome === 'cancelled') ? 'cancelled'
-      : busy || drafts.some(d => d.registration === 'saving') ? 'saving'
-      : drafts.some(d => d.registration === 'unknown') ? 'failed'
-      : drafts.some(d => d.registration === 'failed') ? 'failed' : 'pending',
-    errorMessage: drafts.some(d => d.registration === 'unknown')
-      ? '登録結果が不明です。「追加する」で前回の登録内容全体を再確認します。' : undefined,
-  });
+// Keep one card per response. Only unfinished candidates remain actionable.
+export function presentHistory(history: ChatHistory): PresentedMessage[] {
+  const card = (message: ChatMessage, drafts: Draft[]): PresentedMessage => {
+    const editing = drafts.filter(d => d.edit_state === 'editing');
+    const visible = editing.length ? editing : drafts;
+    return { ...message, draftIds: visible.map(d => d.event.draft_id),
+      suggestion: { events: visible.map(d => d.event) },
+      confirmationState: editing.length ? 'pending' : drafts.some(d => d.outcome === 'approved') ? 'approved' : 'cancelled' };
+  };
   const messages = history.messages.flatMap((message): PresentedMessage[] => {
     if (message.type === 'text') return [{ ...message, suggestion: { events: [] }, confirmationState: 'pending' }];
     const drafts = history.drafts.filter(d => message.draftIds.includes(d.event.draft_id));
-    if (!drafts.length) return [{ ...message, type: 'text', text: 'この予定候補は期限または保存件数の上限により削除されました。', suggestion: { events: [] }, confirmationState: 'cancelled' }];
-    return [drafts.filter(d => d.edit_state === 'editing'), drafts.filter(d => d.outcome === 'approved'), drafts.filter(d => d.outcome === 'cancelled')]
-      .flatMap((group, i) => group.length ? [card(message, group, i ? `-${i}` : '')] : []);
+    return drafts.length ? [card(message, drafts)] : [];
   });
+  // Editing candidates outlive their surrounding display history.
   const shown = new Set(history.messages.flatMap(m => m.draftIds));
   const hidden = history.drafts.filter(d => d.edit_state === 'editing' && !shown.has(d.event.draft_id));
   if (hidden.length) messages.push(card({ id: 'retained-drafts', type: 'schedule_confirmation', role: 'assistant', text: '',

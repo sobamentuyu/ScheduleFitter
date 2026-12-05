@@ -7,14 +7,6 @@ import type {
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080";
 
-export class EventRequestError extends Error {
-  ambiguous: boolean
-  constructor(message: string, ambiguous: boolean) {
-    super(message)
-    this.ambiguous = ambiguous
-  }
-}
-
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
@@ -33,7 +25,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     } catch {
       // ignore JSON parse errors
     }
-    throw new EventRequestError(message, res.status >= 500)
+    throw new Error(message);
   }
 
   return (await res.json()) as T;

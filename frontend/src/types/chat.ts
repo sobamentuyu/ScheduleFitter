@@ -1,6 +1,4 @@
 import type { ScheduleSuggestionEvent } from './scheduleSuggestion.ts';
-import type { ExistingEventUpdate } from './scheduleSuggestion.ts';
-import type { CreateEventPayload } from './event.ts';
 
 export type ChatRole = "user" | "assistant";
 
@@ -26,17 +24,10 @@ export type Draft = {
   event: ScheduleSuggestionEvent;
   edit_state: 'editing' | 'completed';
   outcome: 'approved' | 'cancelled' | null;
-  registration: 'idle' | 'saving' | 'failed' | 'unknown';
   updatedAt: string;
 };
 export type ChatHistory = {
   version: 1;
   messages: ChatMessage[];
   drafts: Draft[];
-  pendingApproval?: {
-    draftIds: string[];
-    creates: CreateEventPayload[];
-    updates: ExistingEventUpdate[];
-    deletes: number[];
-  };
 };

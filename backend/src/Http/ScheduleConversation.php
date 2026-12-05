@@ -7,21 +7,15 @@ use UnexpectedValueException;
 /** Stateless, bounded context. Browser history is never stored on the server. */
 final class ScheduleConversation
 {
-    public const MAX_CONTEXT_BYTES = 32000;
-
     public static function parse(array $body): array
     {
         try {
             $events = $body['editing_events'] ?? [];
             if (is_string($events)) {
-                if (strlen($events) > self::MAX_CONTEXT_BYTES) throw new InvalidArgumentException('編集中の予定データが大きすぎます。');
                 $events = json_decode($events, true, 32, JSON_THROW_ON_ERROR);
             }
             if (!is_array($events) || !array_is_list($events) || count($events) > 10) {
                 throw new InvalidArgumentException('編集中の予定は最大10件です。');
-            }
-            if (strlen(json_encode($events, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) > self::MAX_CONTEXT_BYTES) {
-                throw new InvalidArgumentException('編集中の予定データが大きすぎます。');
             }
             $context = [];
             foreach ($events as $event) {
@@ -46,7 +40,7 @@ final class ScheduleConversation
     public static function validateResponse(mixed $data, array $context): array
     {
         if (!is_array($data) || !isset($data['events']) || !is_array($data['events'])
-            || !array_is_list($data['events']) || count($data['events']) > 50
+            || !array_is_list($data['events'])
             || array_diff(array_keys($data), ['events']) !== []) {
             throw new UnexpectedValueException('Invalid conversation response.');
         }
@@ -68,9 +62,6 @@ final class ScheduleConversation
         $result = ScheduleSuggestionValidator::validate($data);
         foreach ($result['events'] as $index => &$event) {
             $event = $metadata[$index] + $event;
-            foreach (['title' => 255, 'description' => 2000, 'location' => 500, 'category' => 50] as $key => $limit) {
-                if ($event[$key] !== null && mb_strlen($event[$key]) > $limit) throw new UnexpectedValueException('Event text is too long.');
-            }
         }
         unset($event);
         return $result;
@@ -83,7 +74,7 @@ final class ScheduleConversation
 
     private static function notes(mixed $value): string
     {
-        if (!is_string($value) || mb_strlen($value) > 1000) throw new UnexpectedValueException('Invalid context notes.');
+        if (!is_string($value)) throw new UnexpectedValueException('Invalid context notes.');
         return $value;
     }
 }
