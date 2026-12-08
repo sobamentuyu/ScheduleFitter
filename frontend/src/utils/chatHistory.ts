@@ -27,7 +27,20 @@ export function pruneHistory(state: ChatHistory, now = Date.now()): ChatHistory 
 
 export function makeMessage(role: ChatMessage['role'], text: string, now = Date.now(), imageUrl?: string): ChatMessage {
 	const timestamp = new Date(now).toISOString();
-	return { id: crypto.randomUUID(), type: 'text', role, text, createdAt: timestamp, updatedAt: timestamp, draftIds: [], imageUrl };
+	const message: ChatMessage = {
+		id: crypto.randomUUID(),
+		type: 'text',
+		role,
+		text,
+		createdAt: timestamp,
+		updatedAt: timestamp,
+		draftIds: [],
+		imageUrl,
+	};
+	if (imageUrl) {
+		message.hasImage = true;
+	}
+	return message;
 }
 
 export function mergeSuggestion(state: ChatHistory, suggestion: ScheduleSuggestion, now = Date.now()): ChatHistory {
@@ -75,6 +88,7 @@ export function serializeHistory(state: ChatHistory, now = Date.now()): string {
 			createdAt: m.createdAt,
 			updatedAt: m.updatedAt,
 			draftIds: m.draftIds,
+			...(m.hasImage ? { hasImage: true } : {}),
 		})),
 	});
 }
@@ -96,7 +110,19 @@ export function parseHistory(raw: string, now = Date.now()): ChatHistory {
 	if (!record(value) || value.version !== 1 || !Array.isArray(value.messages) || !Array.isArray(value.drafts)) throw new Error('Invalid history');
 	const messages: ChatMessage[] = value.messages.map((m) => {
 		if (!record(m) || typeof m.id !== 'string' || !['text', 'schedule_confirmation'].includes(m.type as string) || !['user', 'assistant'].includes(m.role as string) || typeof m.text !== 'string' || !date(m.createdAt) || !date(m.updatedAt) || !stringList(m.draftIds)) throw new Error('Invalid message');
-		return { id: m.id, type: m.type as ChatMessage['type'], role: m.role as ChatMessage['role'], text: m.text, createdAt: m.createdAt, updatedAt: m.updatedAt, draftIds: m.draftIds };
+		if (m.hasImage !== undefined && typeof m.hasImage !== 'boolean') {
+			throw new Error('Invalid message');
+		}
+		return {
+			id: m.id,
+			type: m.type as ChatMessage['type'],
+			role: m.role as ChatMessage['role'],
+			text: m.text,
+			createdAt: m.createdAt,
+			updatedAt: m.updatedAt,
+			draftIds: m.draftIds,
+			...(m.hasImage ? { hasImage: true } : {}),
+		};
 	});
 	const drafts: Draft[] = value.drafts.map((d) => {
 		if (!record(d) || !validEvent(d.event) || !date(d.updatedAt) || !['editing', 'completed'].includes(d.edit_state as string) || ![null, 'approved', 'cancelled'].includes(d.outcome as null | string)) throw new Error('Invalid draft');

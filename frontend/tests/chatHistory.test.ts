@@ -12,6 +12,7 @@ const initial = () => mergeSuggestion(emptyHistory(), { events: [event()] }, now
 
 test('48h expires at boundary; unchanged response/read/save do not renew', () => {
   const state = initial();
+  assert.equal(pruneHistory(state, now + HISTORY_TTL - 1), state);
   assert.equal(pruneHistory(state, now + HISTORY_TTL - 1).drafts.length, 1);
   assert.equal(pruneHistory(state, now + HISTORY_TTL).drafts.length, 0);
   const same = mergeSuggestion(state, { events: [event()] }, now + 1000);
@@ -36,7 +37,9 @@ test('20 message cap does not evict an editing draft; images are never persisted
   const raw = serializeHistory(pruned, now + 30);
   assert.equal(raw.includes('blob:'), false);
   assert.equal(raw.includes('imageUrl'), false);
-  assert.equal(parseHistory(raw, now + 30).drafts[0].event.context_notes, event().context_notes);
+  const restored = parseHistory(raw, now + 30);
+  assert.equal(restored.drafts[0].event.context_notes, event().context_notes);
+  assert.equal(restored.messages.every(m => m.hasImage === true), true);
 });
 
 test('more than 10 editing candidates evicts least recently updated', () => {
@@ -91,6 +94,9 @@ test('malformed storage is rejected; users are isolated; unavailable storage is 
   assert.throws(() => parseHistory('{}', now));
   assert.throws(() => parseHistory('{', now));
   assert.throws(() => parseHistory(JSON.stringify({ ...initial(), drafts: [{}] }), now));
+  const invalidHasImage = JSON.parse(serializeHistory(initial(), now));
+  invalidHasImage.messages[0].hasImage = 'yes';
+  assert.throws(() => parseHistory(JSON.stringify(invalidHasImage), now));
   const data = new Map<string, string>();
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
     getItem: (key: string) => data.get(key) ?? null,

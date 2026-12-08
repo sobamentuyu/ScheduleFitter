@@ -55,6 +55,7 @@ export function Chatpanel({ userId, isMobile, isOpen, onOpenChange, onEventCreat
 					<div className="flex flex-col gap-3" aria-busy={chat.isSending}>
 						{chat.messages.map((msg, index) => {
 							const imageUrl = msg.type === 'text' ? msg.imageUrl : undefined;
+							const showImagePlaceholder = msg.type === 'text' && !imageUrl && Boolean(msg.hasImage);
 							const messageDate = new Date(msg.createdAt);
 							const previous = index > 0 ? chat.messages[index - 1] : undefined;
 							const previousDate = previous ? new Date(previous.createdAt) : null;
@@ -74,6 +75,12 @@ export function Chatpanel({ userId, isMobile, isOpen, onOpenChange, onEventCreat
 									<div className={`chat w-full ${msg.role === 'user' ? 'chat-end' : 'chat-start'}`}>
 										<div className={`chat-bubble inline-block max-w-[80%] bg-base-100 ${imageUrl ? 'overflow-hidden p-1' : 'whitespace-pre-wrap break-words'}`}>
 											{imageUrl && <img src={imageUrl} alt="送信した画像" className="block max-h-52 max-w-full rounded-[1.1rem] object-contain" />}
+											{showImagePlaceholder && (
+												<span className={`items-center gap-1 text-base-content/70 ${msg.text !== '' ? 'mb-1 flex text-xs' : 'inline-flex'}`}>
+													<ImageIcon size={18} weight="light" aria-hidden />
+													<span>画像</span>
+												</span>
+											)}
 											{msg.type === 'schedule_confirmation' ? <ScheduleConfirmationCard key={JSON.stringify(msg.suggestion.events)} state={msg.confirmationState} events={msg.suggestion.events} errorMessage={msg.errorMessage} onApprove={(selected, existingUpdates, existingDeletes) => void chat.approveSuggestion(msg.id, selected, existingUpdates, existingDeletes)} onCancel={() => chat.cancelSuggestion(msg.id)} /> : msg.text !== '' && <span className={imageUrl ? 'block px-3 py-2' : undefined}>{msg.text}</span>}
 										</div>
 									</div>
