@@ -10,146 +10,159 @@ type UseChatOptions = { userId: number; onEventCreated?: () => void };
 type CardState = { confirmationState: 'saving' | 'failed'; errorMessage?: string };
 
 export function useChat({ userId, onEventCreated }: UseChatOptions) {
-  const [initial] = useState(() => readHistory(userId));
-  const [history, setHistory] = useState(initial.history);
-  const stateRef = useRef(initial.history);
-  const [storageWarning, setStorageWarning] = useState(initial.warning);
-  const [message, setMessage] = useState('');
-  const [pendingImage, setPendingImage] = useState<PendingImage | null>(null);
-  const [isSending, setIsSending] = useState(false);
-  const sendingRef = useRef(false);
-  const approvingIds = useRef(new Map<string, string[]>());
-  const [cardStates, setCardStates] = useState<Record<string, CardState>>({});
-  const mounted = useRef(true);
-  const imageUrls = useRef(new Set<string>());
+	const [initial] = useState(() => readHistory(userId));
+	const [history, setHistory] = useState(initial.history);
+	const stateRef = useRef(initial.history);
+	const [storageWarning, setStorageWarning] = useState(initial.warning);
+	const [message, setMessage] = useState('');
+	const [pendingImage, setPendingImage] = useState<PendingImage | null>(null);
+	const [isSending, setIsSending] = useState(false);
+	const sendingRef = useRef(false);
+	const approvingIds = useRef(new Map<string, string[]>());
+	const [cardStates, setCardStates] = useState<Record<string, CardState>>({});
+	const mounted = useRef(true);
+	const imageUrls = useRef(new Set<string>());
 
-  const commit = useCallback((next: ChatHistory) => {
-    const clean = pruneHistory(next);
-    stateRef.current = clean;
-    const saved = writeHistory(userId, clean);
-    if (mounted.current) {
-      setHistory(clean);
-      setStorageWarning(saved ? '' : '履歴を保存できません。この画面では続けられますが、再読み込みで失われる場合があります。');
-    }
-  }, [userId]);
+	const commit = useCallback(
+		(next: ChatHistory) => {
+			const clean = pruneHistory(next);
+			stateRef.current = clean;
+			const saved = writeHistory(userId, clean);
+			if (mounted.current) {
+				setHistory(clean);
+				setStorageWarning(saved ? '' : '履歴を保存できません。この画面では続けられますが、再読み込みで失われる場合があります。');
+			}
+		},
+		[userId],
+	);
 
-  useEffect(() => {
-    mounted.current = true;
-    const urls = imageUrls.current;
-    const refresh = () => {
-      if (!sendingRef.current && !approvingIds.current.size) commit(stateRef.current);
-    };
-    const timer = window.setInterval(refresh, 30_000);
-    const onVisibility = () => { if (document.visibilityState === 'visible') refresh(); };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      mounted.current = false;
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisibility);
-      urls.forEach(url => URL.revokeObjectURL(url));
-    };
-  }, [commit]);
+	useEffect(() => {
+		mounted.current = true;
+		const urls = imageUrls.current;
+		const refresh = () => {
+			if (sendingRef.current || approvingIds.current.size) return;
+			const clean = pruneHistory(stateRef.current);
+			if (clean !== stateRef.current) commit(clean);
+		};
+		const timer = window.setInterval(refresh, 30_000);
+		const onVisibility = () => {
+			if (document.visibilityState === 'visible') refresh();
+		};
+		document.addEventListener('visibilitychange', onVisibility);
+		return () => {
+			mounted.current = false;
+			clearInterval(timer);
+			document.removeEventListener('visibilitychange', onVisibility);
+			urls.forEach((url) => URL.revokeObjectURL(url));
+		};
+	}, [commit]);
 
-  const showError = (error: unknown) => {
-    const text = error instanceof Error && error.message.trim() !== ''
-      ? error.message : '予定を読み取れませんでした。もう一度送ってみてください。';
-    commit({ ...stateRef.current, messages: [...stateRef.current.messages, makeMessage('assistant', text)] });
-  };
-  const clearPendingImage = () => {
-    if (pendingImage) {
-      URL.revokeObjectURL(pendingImage.url);
-      imageUrls.current.delete(pendingImage.url);
-    }
-    setPendingImage(null);
-  };
-  const attachImage = (file: File) => {
-    if (sendingRef.current) return;
-    const error = validateScheduleImage(file);
-    if (error) { showError(new Error(error)); return; }
-    clearPendingImage();
-    const url = URL.createObjectURL(file);
-    imageUrls.current.add(url);
-    setPendingImage({ file, url });
-  };
+	const showError = (error: unknown) => {
+		const text = error instanceof Error && error.message.trim() !== '' ? error.message : '予定を読み取れませんでした。もう一度送ってみてください。';
+		commit({ ...stateRef.current, messages: [...stateRef.current.messages, makeMessage('assistant', text)] });
+	};
+	const clearPendingImage = () => {
+		if (pendingImage) {
+			URL.revokeObjectURL(pendingImage.url);
+			imageUrls.current.delete(pendingImage.url);
+		}
+		setPendingImage(null);
+	};
+	const attachImage = (file: File) => {
+		if (sendingRef.current) return;
+		const error = validateScheduleImage(file);
+		if (error) {
+			showError(new Error(error));
+			return;
+		}
+		clearPendingImage();
+		const url = URL.createObjectURL(file);
+		imageUrls.current.add(url);
+		setPendingImage({ file, url });
+	};
 
-  const sendMessage = async () => {
-    const text = message.trim();
-    const image = pendingImage;
-    if (sendingRef.current || (!text && !image)) return;
-    sendingRef.current = true;
-    setIsSending(true);
-    const current = pruneHistory(stateRef.current);
-    const registering = new Set([...approvingIds.current.values()].flat());
-    const context = editingEvents(current).filter(e => !registering.has(e.draft_id));
-    commit({ ...current, messages: [...current.messages, makeMessage('user', text, Date.now(), image?.url)] });
-    setMessage('');
-    setPendingImage(null);
-    try {
-      const result = image
-        ? await createScheduleSuggestionFromImage(image.file, text, context)
-        : await createScheduleSuggestion(text, context);
-      if (!mounted.current) return;
-      const latest = pruneHistory(stateRef.current);
-      const sentIds = new Set(context.map(e => e.draft_id));
-      const existing = new Set(latest.drafts.map(d => d.event.draft_id));
-      const saving = new Set([...approvingIds.current.values()].flat());
-      result.events = result.events.filter(e => (!sentIds.has(e.draft_id) || existing.has(e.draft_id)) && !saving.has(e.draft_id));
-      commit(mergeSuggestion(latest, result));
-    } catch (error) {
-      if (mounted.current) showError(error);
-    } finally {
-      sendingRef.current = false;
-      if (mounted.current) setIsSending(false);
-    }
-  };
+	const sendMessage = async () => {
+		const text = message.trim();
+		const image = pendingImage;
+		if (sendingRef.current || (!text && !image)) return;
+		sendingRef.current = true;
+		setIsSending(true);
+		const current = pruneHistory(stateRef.current);
+		const registering = new Set([...approvingIds.current.values()].flat());
+		const context = editingEvents(current).filter((e) => !registering.has(e.draft_id));
+		commit({ ...current, messages: [...current.messages, makeMessage('user', text, Date.now(), image?.url)] });
+		setMessage('');
+		setPendingImage(null);
+		try {
+			const result = image ? await createScheduleSuggestionFromImage(image.file, text, context) : await createScheduleSuggestion(text, context);
+			if (!mounted.current) return;
+			const latest = pruneHistory(stateRef.current);
+			const sentIds = new Set(context.map((e) => e.draft_id));
+			const existing = new Set(latest.drafts.map((d) => d.event.draft_id));
+			const saving = new Set([...approvingIds.current.values()].flat());
+			result.events = result.events.filter((e) => (!sentIds.has(e.draft_id) || existing.has(e.draft_id)) && !saving.has(e.draft_id));
+			commit(mergeSuggestion(latest, result));
+		} catch (error) {
+			if (mounted.current) showError(error);
+		} finally {
+			sendingRef.current = false;
+			if (mounted.current) setIsSending(false);
+		}
+	};
 
-  const approveSuggestion = async (messageId: string, events: ScheduleSuggestionEvent[],
-    updates: ExistingEventUpdate[] = [], deletes: number[] = []) => {
-    if (approvingIds.current.has(messageId)) return;
-    const confirmation = presentHistory(stateRef.current).find(m => m.id === messageId);
-    if (!confirmation || confirmation.confirmationState !== 'pending') return;
-    const selected = events.filter(e => confirmation.draftIds.includes(e.draft_id) && e.status === 'ready' && e.start_at && e.end_at);
-    if (!selected.length) return;
-    approvingIds.current.set(messageId, confirmation.draftIds);
-    setCardStates(prev => ({ ...prev, [messageId]: { confirmationState: 'saving' } }));
-    try {
-      await approveScheduleSuggestion({ creates: selected.map(e => ({ title: e.title,
-        description: e.description, location: e.location, category: e.category,
-        start_at: e.start_at!, end_at: e.end_at!, all_day: e.all_day })), updates, deletes });
-      if (!mounted.current) return;
-      let next = stateRef.current;
-      for (const event of selected) next = finishDraft(next, event.draft_id, 'approved');
-      commit(next);
-      setCardStates(prev => { const next = { ...prev }; delete next[messageId]; return next; });
-      onEventCreated?.();
-    } catch (error) {
-      if (mounted.current) setCardStates(prev => ({ ...prev, [messageId]: {
-        confirmationState: 'failed', errorMessage: error instanceof Error && error.message.trim() !== ''
-          ? error.message : '予定を追加できませんでした。もう一度お試しください。',
-      } }));
-    } finally {
-      approvingIds.current.delete(messageId);
-    }
-  };
+	const approveSuggestion = async (messageId: string, events: ScheduleSuggestionEvent[], updates: ExistingEventUpdate[] = [], deletes: number[] = []) => {
+		if (approvingIds.current.has(messageId)) return;
+		const confirmation = presentHistory(stateRef.current).find((m) => m.id === messageId);
+		if (!confirmation || confirmation.confirmationState !== 'pending') return;
+		const selected = events.filter((e) => confirmation.draftIds.includes(e.draft_id) && e.status === 'ready' && e.start_at && e.end_at);
+		if (!selected.length) return;
+		approvingIds.current.set(messageId, confirmation.draftIds);
+		setCardStates((prev) => ({ ...prev, [messageId]: { confirmationState: 'saving' } }));
+		try {
+			await approveScheduleSuggestion({ creates: selected.map((e) => ({ title: e.title, description: e.description, location: e.location, category: e.category, start_at: e.start_at!, end_at: e.end_at!, all_day: e.all_day })), updates, deletes });
+			if (!mounted.current) return;
+			let next = stateRef.current;
+			for (const event of selected) next = finishDraft(next, event.draft_id, 'approved');
+			commit(next);
+			setCardStates((prev) => {
+				const next = { ...prev };
+				delete next[messageId];
+				return next;
+			});
+			onEventCreated?.();
+		} catch (error) {
+			if (mounted.current)
+				setCardStates((prev) => ({
+					...prev,
+					[messageId]: {
+						confirmationState: 'failed',
+						errorMessage: error instanceof Error && error.message.trim() !== '' ? error.message : '予定を追加できませんでした。もう一度お試しください。',
+					},
+				}));
+		} finally {
+			approvingIds.current.delete(messageId);
+		}
+	};
 
-  const cancelSuggestion = (messageId: string) => {
-    if (approvingIds.current.has(messageId)) return;
-    const confirmation = presentHistory(stateRef.current).find(m => m.id === messageId);
-    if (!confirmation || confirmation.confirmationState !== 'pending') return;
-    let next = stateRef.current;
-    for (const id of confirmation.draftIds) next = finishDraft(next, id, 'cancelled');
-    commit(next);
-    setCardStates(prev => { const next = { ...prev }; delete next[messageId]; return next; });
-  };
+	const cancelSuggestion = (messageId: string) => {
+		if (approvingIds.current.has(messageId)) return;
+		const confirmation = presentHistory(stateRef.current).find((m) => m.id === messageId);
+		if (!confirmation || confirmation.confirmationState !== 'pending') return;
+		let next = stateRef.current;
+		for (const id of confirmation.draftIds) next = finishDraft(next, id, 'cancelled');
+		commit(next);
+		setCardStates((prev) => {
+			const next = { ...prev };
+			delete next[messageId];
+			return next;
+		});
+	};
 
-  const messages = useMemo(() => {
-    const presented = presentHistory(history).map(m => m.confirmationState === 'pending' && cardStates[m.id]
-      ? { ...m, ...cardStates[m.id] } : m);
-    if (storageWarning) presented.push({ ...makeMessage('assistant', storageWarning), id: 'storage-warning',
-      suggestion: { events: [] }, confirmationState: 'pending' });
-    return presented;
-  }, [history, cardStates, storageWarning]);
+	const messages = useMemo(() => {
+		const presented = presentHistory(history).map((m) => (m.confirmationState === 'pending' && cardStates[m.id] ? { ...m, ...cardStates[m.id] } : m));
+		if (storageWarning) presented.push({ ...makeMessage('assistant', storageWarning), id: 'storage-warning', suggestion: { events: [] }, confirmationState: 'pending' });
+		return presented;
+	}, [history, cardStates, storageWarning]);
 
-  return { messages, message, setMessage, pendingImage, attachImage, clearPendingImage,
-    sendMessage, approveSuggestion, cancelSuggestion, isSending };
+	return { messages, message, setMessage, pendingImage, attachImage, clearPendingImage, sendMessage, approveSuggestion, cancelSuggestion, isSending };
 }
