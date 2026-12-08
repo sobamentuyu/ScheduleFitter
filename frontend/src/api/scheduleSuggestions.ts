@@ -86,11 +86,19 @@ async function readSuggestionResponse(res: Response): Promise<ScheduleSuggestion
   return body.suggestion
 }
 
+async function fetchApi(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init)
+  } catch {
+    throw new Error('通信に失敗しました')
+  }
+}
+
 export async function createScheduleSuggestion(
   request: string,
   events: ScheduleSuggestionEvent[] = [],
 ): Promise<ScheduleSuggestion> {
-  const res = await fetch(`${API_BASE}/api/schedule-suggestions`, {
+  const res = await fetchApi(`${API_BASE}/api/schedule-suggestions`, {
     method: 'POST',
     credentials: 'include',
     headers: {
@@ -115,7 +123,7 @@ export async function createScheduleSuggestionFromImage(
     body.append('request', request)
   }
 
-  const res = await fetch(`${API_BASE}/api/schedule-suggestions`, {
+  const res = await fetchApi(`${API_BASE}/api/schedule-suggestions`, {
     method: 'POST',
     credentials: 'include',
     body,
@@ -127,7 +135,7 @@ export async function createScheduleSuggestionFromImage(
 export async function approveScheduleSuggestion(
   payload: ApproveScheduleSuggestionPayload,
 ): Promise<ApproveScheduleSuggestionResult> {
-  const res = await fetch(`${API_BASE}/api/schedule-suggestions/approve`, {
+  const res = await fetchApi(`${API_BASE}/api/schedule-suggestions/approve`, {
     method: 'POST',
     credentials: 'include',
     headers: {
