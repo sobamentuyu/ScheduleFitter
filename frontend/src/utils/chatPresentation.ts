@@ -28,3 +28,21 @@ export function presentHistory(history: ChatHistory): PresentedMessage[] {
     createdAt: hidden[0].updatedAt, updatedAt: hidden[0].updatedAt, draftIds: [] }, hidden));
   return messages;
 }
+
+// Merge in-memory transient messages (sending / failed sends / temporary errors) in chronological order without persisting them.
+export function mergePresentedMessages(
+  presented: PresentedMessage[],
+  transient: ChatMessage[],
+): PresentedMessage[] {
+  if (!transient.length) return presented;
+  const retained = presented.filter((m) => m.id === 'retained-drafts');
+  const timeline = [
+    ...presented.filter((m) => m.id !== 'retained-drafts'),
+    ...transient.map((message): PresentedMessage => ({
+      ...message,
+      suggestion: { events: [] },
+      confirmationState: 'pending',
+    })),
+  ].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  return [...timeline, ...retained];
+}

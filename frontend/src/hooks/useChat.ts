@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { presentHistory } from '@/utils/chatPresentation.ts';
+import { mergePresentedMessages, presentHistory, type PresentedMessage } from '@/utils/chatPresentation.ts';
 import type { ExistingEventUpdate, ScheduleSuggestionEvent } from '@/types/scheduleSuggestion.ts';
 import { approveScheduleSuggestion, createScheduleSuggestion, createScheduleSuggestionFromImage, validateScheduleImage } from '@/api/scheduleSuggestions.ts';
-import type { ChatHistory } from '@/types/chat.ts';
+import type { ChatHistory, ChatMessage } from '@/types/chat.ts';
 import { editingEvents, finishDraft, makeMessage, mergeSuggestion, pruneHistory, readHistory, writeHistory } from '@/utils/chatHistory.ts';
 
 export type PendingImage = { file: File; url: string };
@@ -20,6 +20,7 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
 	const sendingRef = useRef(false);
 	const approvingIds = useRef(new Map<string, string[]>());
 	const [cardStates, setCardStates] = useState<Record<string, CardState>>({});
+	const [transientMessages, setTransientMessages] = useState<ChatMessage[]>([]);
 	const mounted = useRef(true);
 	const imageUrls = useRef(new Set<string>());
 
@@ -59,7 +60,7 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
 
 	const showError = (error: unknown) => {
 		const text = error instanceof Error && error.message.trim() !== '' ? error.message : '予定を読み取れませんでした。もう一度送ってみてください。';
-		commit({ ...stateRef.current, messages: [...stateRef.current.messages, makeMessage('assistant', text)] });
+		setTransientMessages((prev) => [...prev, makeMessage('assistant', text)]);
 	};
 	const clearPendingImage = () => {
 		if (pendingImage) {
@@ -90,7 +91,8 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
 		const current = pruneHistory(stateRef.current);
 		const registering = new Set([...approvingIds.current.values()].flat());
 		const context = editingEvents(current).filter((e) => !registering.has(e.draft_id));
-		commit({ ...current, messages: [...current.messages, makeMessage('user', text, Date.now(), image?.url)] });
+		const userMessage = makeMessage('user', text, Date.now(), image?.url);
+		setTransientMessages((prev) => [...prev, userMessage]);
 		setMessage('');
 		setPendingImage(null);
 		try {
@@ -101,7 +103,8 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
 			const existing = new Set(latest.drafts.map((d) => d.event.draft_id));
 			const saving = new Set([...approvingIds.current.values()].flat());
 			result.events = result.events.filter((e) => (!sentIds.has(e.draft_id) || existing.has(e.draft_id)) && !saving.has(e.draft_id));
-			commit(mergeSuggestion(latest, result));
+			setTransientMessages((prev) => prev.filter((m) => m.id !== userMessage.id));
+			commit(mergeSuggestion({ ...latest, messages: [...latest.messages, userMessage] }, result));
 		} catch (error) {
 			if (mounted.current) showError(error);
 		} finally {
@@ -158,11 +161,12 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
 		});
 	};
 
-	const messages = useMemo(() => {
+	const messages = useMemo((): PresentedMessage[] => {
 		const presented = presentHistory(history).map((m) => (m.confirmationState === 'pending' && cardStates[m.id] ? { ...m, ...cardStates[m.id] } : m));
-		if (storageWarning) presented.push({ ...makeMessage('assistant', storageWarning), id: 'storage-warning', suggestion: { events: [] }, confirmationState: 'pending' });
-		return presented;
-	}, [history, cardStates, storageWarning]);
+		const merged = mergePresentedMessages(presented, transientMessages);
+		if (storageWarning) return [...merged, { ...makeMessage('assistant', storageWarning), id: 'storage-warning', suggestion: { events: [] }, confirmationState: 'pending' }];
+		return merged;
+	}, [history, cardStates, transientMessages, storageWarning]);
 
 	return { messages, message, setMessage, pendingImage, attachImage, clearPendingImage, sendMessage, approveSuggestion, cancelSuggestion, isSending };
 }
