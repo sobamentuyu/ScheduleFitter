@@ -70,6 +70,32 @@ export function mergeSuggestion(state: ChatHistory, suggestion: ScheduleSuggesti
 	return pruneHistory({ ...state, drafts, messages }, now);
 }
 
+export function buildSuggestionUpdateFeedback(before: ChatHistory, suggestion: ScheduleSuggestion): string | null {
+	if (!suggestion.events.length) return null;
+	const updatedTitles: string[] = [];
+	let hasNew = false;
+	for (const event of suggestion.events) {
+		const existing = before.drafts.find((d) => d.event.draft_id === event.draft_id);
+		if (!existing) {
+			hasNew = true;
+			continue;
+		}
+		if (existing.edit_state !== 'editing') continue;
+		if (JSON.stringify(existing.event) === JSON.stringify(event)) continue;
+		const title = event.title.trim();
+		updatedTitles.push(title);
+	}
+	if (updatedTitles.length > 0) {
+		const named = updatedTitles.filter((title) => title !== '').map((title) => `「${title}」`);
+		const subject = named.length > 0 ? named.join('') : '予定候補';
+		return `${subject}を更新しました（確認カードに反映しています）`;
+	}
+	if (!hasNew) {
+		return '予定の内容に変更はありませんでした';
+	}
+	return null;
+}
+
 export function finishDraft(state: ChatHistory, id: string, outcome: 'approved' | 'cancelled', now = Date.now()): ChatHistory {
 	const updatedAt = new Date(now).toISOString();
 	return pruneHistory({ ...state, drafts: state.drafts.map((d) => (d.event.draft_id === id ? { ...d, edit_state: 'completed', outcome, updatedAt } : d)), messages: state.messages.map((m) => (m.draftIds.includes(id) ? { ...m, updatedAt } : m)) }, now);

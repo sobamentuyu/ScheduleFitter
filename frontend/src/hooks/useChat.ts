@@ -3,7 +3,7 @@ import { mergePresentedMessages, presentHistory, type PresentedMessage } from '@
 import type { ExistingEventUpdate, ScheduleSuggestionEvent } from '@/types/scheduleSuggestion.ts';
 import { approveScheduleSuggestion, createScheduleSuggestion, createScheduleSuggestionFromImage, validateScheduleImage } from '@/api/scheduleSuggestions.ts';
 import type { ChatHistory, ChatMessage } from '@/types/chat.ts';
-import { editingEvents, finishDraft, makeMessage, mergeSuggestion, pruneHistory, readHistory, writeHistory } from '@/utils/chatHistory.ts';
+import { buildSuggestionUpdateFeedback, editingEvents, finishDraft, makeMessage, mergeSuggestion, pruneHistory, readHistory, writeHistory } from '@/utils/chatHistory.ts';
 
 export type PendingImage = { file: File; url: string };
 type UseChatOptions = { userId: number; onEventCreated?: () => void };
@@ -103,8 +103,13 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
 			const existing = new Set(latest.drafts.map((d) => d.event.draft_id));
 			const saving = new Set([...approvingIds.current.values()].flat());
 			result.events = result.events.filter((e) => (!sentIds.has(e.draft_id) || existing.has(e.draft_id)) && !saving.has(e.draft_id));
-			setTransientMessages((prev) => prev.filter((m) => m.id !== userMessage.id));
-			commit(mergeSuggestion({ ...latest, messages: [...latest.messages, userMessage] }, result));
+			const feedback = buildSuggestionUpdateFeedback(latest, result);
+			const now = Date.now();
+			setTransientMessages((prev) => {
+				const rest = prev.filter((m) => m.id !== userMessage.id);
+				return feedback ? [...rest, makeMessage('assistant', feedback, now)] : rest;
+			});
+			commit(mergeSuggestion({ ...latest, messages: [...latest.messages, userMessage] }, result, now));
 		} catch (error) {
 			if (mounted.current) showError(error);
 		} finally {

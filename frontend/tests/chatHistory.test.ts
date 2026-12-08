@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyHistory, finishDraft, HISTORY_TTL, makeMessage, mergeSuggestion, parseHistory, pruneHistory, serializeHistory, readHistory, writeHistory } from '../src/utils/chatHistory.ts';
+import { buildSuggestionUpdateFeedback, emptyHistory, finishDraft, HISTORY_TTL, makeMessage, mergeSuggestion, parseHistory, pruneHistory, serializeHistory, readHistory, writeHistory } from '../src/utils/chatHistory.ts';
 import type { ScheduleSuggestionEvent } from '../src/types/scheduleSuggestion.ts';
 
 const now = Date.parse('2026-10-24T10:00:00Z');
@@ -26,6 +26,35 @@ test('changed candidate only renews timestamp and updates existing card', () => 
   assert.equal(next.messages.length, 2);
   assert.equal(next.drafts[0].updatedAt, new Date(now + 1000).toISOString());
   assert.equal(next.drafts[1].updatedAt, new Date(now).toISOString());
+});
+
+test('update feedback summarizes edited drafts and unchanged responses without adding cards', () => {
+  const state = mergeSuggestion(initial(), { events: [{ ...event('draft-2'), title: '歯医者' }] }, now);
+  assert.equal(buildSuggestionUpdateFeedback(state, { events: [] }), null);
+  assert.equal(buildSuggestionUpdateFeedback(state, { events: [event('draft-3')] }), null);
+  assert.equal(
+    buildSuggestionUpdateFeedback(state, { events: [{ ...event(), location: '大学' }] }),
+    '「会議」を更新しました（確認カードに反映しています）',
+  );
+  assert.equal(
+    buildSuggestionUpdateFeedback(state, {
+      events: [{ ...event(), location: '大学' }, { ...event('draft-2'), title: '歯医者', location: '新宿' }],
+    }),
+    '「会議」「歯医者」を更新しました（確認カードに反映しています）',
+  );
+  assert.equal(
+    buildSuggestionUpdateFeedback(state, { events: [{ ...event(), title: '', missing_fields: ['title', 'date'] }] }),
+    '予定候補を更新しました（確認カードに反映しています）',
+  );
+  assert.equal(
+    buildSuggestionUpdateFeedback(state, { events: [event()] }),
+    '予定の内容に変更はありませんでした',
+  );
+  const completed = finishDraft(state, 'draft-1', 'approved', now + 1);
+  assert.equal(
+    buildSuggestionUpdateFeedback(completed, { events: [{ ...event(), location: '変更' }] }),
+    '予定の内容に変更はありませんでした',
+  );
 });
 
 test('20 message cap does not evict an editing draft; images are never persisted', () => {
