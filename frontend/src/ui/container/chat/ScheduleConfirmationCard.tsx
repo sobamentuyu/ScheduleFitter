@@ -17,6 +17,7 @@ type ScheduleConfirmationCardProps = {
 	state: ConfirmationState
 	events: ScheduleSuggestionEvent[]
 	errorMessage?: string | null
+	statusNotice?: string | null
 	onApprove: (
 		events: ScheduleSuggestionEvent[],
 		existingUpdates: ExistingEventUpdate[],
@@ -29,6 +30,7 @@ export function ScheduleConfirmationCard({
 	state,
 	events,
 	errorMessage = null,
+	statusNotice = null,
 	onApprove,
 	onCancel,
 }: ScheduleConfirmationCardProps) {
@@ -96,6 +98,9 @@ export function ScheduleConfirmationCard({
 
 		return (
 			<div>
+				{statusNotice ? (
+					<p className="mb-1 text-xs font-medium text-success">{statusNotice}</p>
+				) : null}
 				<p
 					className={`mb-3 text-sm font-medium ${
 						pairStillConflicting ? '' : 'text-success'
@@ -169,6 +174,9 @@ export function ScheduleConfirmationCard({
 
 	return (
 		<div>
+			{statusNotice ? (
+				<p className="mb-1 text-xs font-medium text-success">{statusNotice}</p>
+			) : null}
 			<div className="mb-2 flex items-center justify-between gap-2">
 				<p className="text-sm font-medium">
 					{readyCount > 0

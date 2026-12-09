@@ -3,7 +3,7 @@ import { mergePresentedMessages, presentHistory, type PresentedMessage } from '@
 import type { ExistingEventUpdate, ScheduleSuggestionEvent } from '@/types/scheduleSuggestion.ts';
 import { approveScheduleSuggestion, createScheduleSuggestion, createScheduleSuggestionFromImage, validateScheduleImage } from '@/api/scheduleSuggestions.ts';
 import type { ChatHistory, ChatMessage } from '@/types/chat.ts';
-import { buildSuggestionUpdateFeedback, editingEvents, finishDraft, makeMessage, mergeSuggestion, pruneHistory, readHistory, writeHistory } from '@/utils/chatHistory.ts';
+import { editingEvents, finishDraft, makeMessage, mergeSuggestion, pruneHistory, readHistory, summarizeSuggestionUpdate, writeHistory } from '@/utils/chatHistory.ts';
 
 export type PendingImage = { file: File; url: string };
 type UseChatOptions = { userId: number; onEventCreated?: () => void };
@@ -20,6 +20,7 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
 	const sendingRef = useRef(false);
 	const approvingIds = useRef(new Map<string, string[]>());
 	const [cardStates, setCardStates] = useState<Record<string, CardState>>({});
+	const [cardNotices, setCardNotices] = useState<Record<string, string>>({});
 	const [transientMessages, setTransientMessages] = useState<ChatMessage[]>([]);
 	const mounted = useRef(true);
 	const imageUrls = useRef(new Set<string>());
@@ -103,13 +104,26 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
 			const existing = new Set(latest.drafts.map((d) => d.event.draft_id));
 			const saving = new Set([...approvingIds.current.values()].flat());
 			result.events = result.events.filter((e) => (!sentIds.has(e.draft_id) || existing.has(e.draft_id)) && !saving.has(e.draft_id));
-			const feedback = buildSuggestionUpdateFeedback(latest, result);
+			const { updatedDraftIds, unchangedOnly } = summarizeSuggestionUpdate(latest, result);
 			const now = Date.now();
+			const merged = mergeSuggestion({ ...latest, messages: [...latest.messages, userMessage] }, result, now);
+			if (updatedDraftIds.length > 0) {
+				const updatedSet = new Set(updatedDraftIds);
+				const notices: Record<string, string> = {};
+				for (const item of presentHistory(merged)) {
+					if (item.type === 'schedule_confirmation' && item.draftIds.some((id) => updatedSet.has(id))) {
+						notices[item.id] = '更新しました';
+					}
+				}
+				setCardNotices(notices);
+			} else {
+				setCardNotices({});
+			}
 			setTransientMessages((prev) => {
 				const rest = prev.filter((m) => m.id !== userMessage.id);
-				return feedback ? [...rest, makeMessage('assistant', feedback, now)] : rest;
+				return unchangedOnly ? [...rest, makeMessage('assistant', '予定の内容に変更はありませんでした', now)] : rest;
 			});
-			commit(mergeSuggestion({ ...latest, messages: [...latest.messages, userMessage] }, result, now));
+			commit(merged);
 		} catch (error) {
 			if (mounted.current) showError(error);
 		} finally {
@@ -133,6 +147,12 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
 			for (const event of selected) next = finishDraft(next, event.draft_id, 'approved');
 			commit(next);
 			setCardStates((prev) => {
+				const next = { ...prev };
+				delete next[messageId];
+				return next;
+			});
+			setCardNotices((prev) => {
+				if (!(messageId in prev)) return prev;
 				const next = { ...prev };
 				delete next[messageId];
 				return next;
@@ -164,14 +184,26 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
 			delete next[messageId];
 			return next;
 		});
+		setCardNotices((prev) => {
+			if (!(messageId in prev)) return prev;
+			const next = { ...prev };
+			delete next[messageId];
+			return next;
+		});
 	};
 
 	const messages = useMemo((): PresentedMessage[] => {
-		const presented = presentHistory(history).map((m) => (m.confirmationState === 'pending' && cardStates[m.id] ? { ...m, ...cardStates[m.id] } : m));
+		const presented = presentHistory(history).map((m) => {
+			if (m.confirmationState !== 'pending') return m;
+			const stateOverride = cardStates[m.id];
+			const statusNotice = cardNotices[m.id];
+			if (!stateOverride && !statusNotice) return m;
+			return { ...m, ...stateOverride, ...(statusNotice ? { statusNotice } : {}) };
+		});
 		const merged = mergePresentedMessages(presented, transientMessages);
 		if (storageWarning) return [...merged, { ...makeMessage('assistant', storageWarning), id: 'storage-warning', suggestion: { events: [] }, confirmationState: 'pending' }];
 		return merged;
-	}, [history, cardStates, transientMessages, storageWarning]);
+	}, [history, cardStates, cardNotices, transientMessages, storageWarning]);
 
 	return { messages, message, setMessage, pendingImage, attachImage, clearPendingImage, sendMessage, approveSuggestion, cancelSuggestion, isSending };
 }

@@ -61,7 +61,16 @@ export function mergeSuggestion(state: ChatHistory, suggestion: ScheduleSuggesti
 		}
 		changed.add(event.draft_id);
 	}
-	let messages = state.messages.map((m) => (m.draftIds.some((id) => changed.has(id)) ? { ...m, updatedAt: timestamp } : m));
+	const untouched: ChatMessage[] = [];
+	const moved: ChatMessage[] = [];
+	for (const m of state.messages) {
+		if (m.type === 'schedule_confirmation' && m.draftIds.some((id) => changed.has(id))) {
+			moved.push({ ...m, createdAt: timestamp, updatedAt: timestamp });
+		} else {
+			untouched.push(m);
+		}
+	}
+	let messages = [...untouched, ...moved];
 	if (newIds.length) {
 		messages = [...messages, { ...makeMessage('assistant', '予定として読み取りました', now), type: 'schedule_confirmation', draftIds: newIds }];
 	} else if (!suggestion.events.length) {
@@ -70,9 +79,12 @@ export function mergeSuggestion(state: ChatHistory, suggestion: ScheduleSuggesti
 	return pruneHistory({ ...state, drafts, messages }, now);
 }
 
-export function buildSuggestionUpdateFeedback(before: ChatHistory, suggestion: ScheduleSuggestion): string | null {
-	if (!suggestion.events.length) return null;
-	const updatedTitles: string[] = [];
+export function summarizeSuggestionUpdate(
+	before: ChatHistory,
+	suggestion: ScheduleSuggestion,
+): { updatedDraftIds: string[]; unchangedOnly: boolean } {
+	if (!suggestion.events.length) return { updatedDraftIds: [], unchangedOnly: false };
+	const updatedDraftIds: string[] = [];
 	let hasNew = false;
 	for (const event of suggestion.events) {
 		const existing = before.drafts.find((d) => d.event.draft_id === event.draft_id);
@@ -82,18 +94,9 @@ export function buildSuggestionUpdateFeedback(before: ChatHistory, suggestion: S
 		}
 		if (existing.edit_state !== 'editing') continue;
 		if (JSON.stringify(existing.event) === JSON.stringify(event)) continue;
-		const title = event.title.trim();
-		updatedTitles.push(title);
+		updatedDraftIds.push(event.draft_id);
 	}
-	if (updatedTitles.length > 0) {
-		const named = updatedTitles.filter((title) => title !== '').map((title) => `「${title}」`);
-		const subject = named.length > 0 ? named.join('') : '予定候補';
-		return `${subject}を更新しました（確認カードに反映しています）`;
-	}
-	if (!hasNew) {
-		return '予定の内容に変更はありませんでした';
-	}
-	return null;
+	return { updatedDraftIds, unchangedOnly: !hasNew && updatedDraftIds.length === 0 };
 }
 
 export function finishDraft(state: ChatHistory, id: string, outcome: 'approved' | 'cancelled', now = Date.now()): ChatHistory {

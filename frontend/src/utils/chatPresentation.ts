@@ -5,6 +5,7 @@ export type PresentedMessage = ChatMessage & {
   suggestion: ScheduleSuggestion;
   confirmationState: ConfirmationState;
   errorMessage?: string;
+  statusNotice?: string;
 };
 
 // Keep one card per response. Only unfinished candidates remain actionable.

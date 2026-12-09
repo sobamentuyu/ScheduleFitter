@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSuggestionUpdateFeedback, emptyHistory, finishDraft, HISTORY_TTL, makeMessage, mergeSuggestion, parseHistory, pruneHistory, serializeHistory, readHistory, writeHistory } from '../src/utils/chatHistory.ts';
+import { emptyHistory, finishDraft, HISTORY_TTL, makeMessage, mergeSuggestion, parseHistory, pruneHistory, serializeHistory, summarizeSuggestionUpdate, readHistory, writeHistory } from '../src/utils/chatHistory.ts';
 import type { ScheduleSuggestionEvent } from '../src/types/scheduleSuggestion.ts';
 
 const now = Date.parse('2026-10-24T10:00:00Z');
@@ -20,40 +20,39 @@ test('48h expires at boundary; unchanged response/read/save do not renew', () =>
   assert.equal(parseHistory(serializeHistory(same, now + 2000), now + 3000).drafts[0].updatedAt, state.drafts[0].updatedAt);
 });
 
-test('changed candidate only renews timestamp and updates existing card', () => {
+test('changed candidate only renews timestamp and moves updated card to the bottom', () => {
   const state = mergeSuggestion(initial(), { events: [event('draft-2')] }, now);
-  const next = mergeSuggestion(state, { events: [{ ...event(), location: '大学' }] }, now + 1000);
-  assert.equal(next.messages.length, 2);
+  const withUser = { ...state, messages: [...state.messages, makeMessage('user', '場所を大学に', now + 500)] };
+  const next = mergeSuggestion(withUser, { events: [{ ...event(), location: '大学' }] }, now + 1000);
+  assert.equal(next.messages.length, 3);
+  assert.deepEqual(next.messages[2].draftIds, ['draft-1']);
+  assert.equal(next.messages[2].createdAt, new Date(now + 1000).toISOString());
   assert.equal(next.drafts[0].updatedAt, new Date(now + 1000).toISOString());
   assert.equal(next.drafts[1].updatedAt, new Date(now).toISOString());
 });
 
-test('update feedback summarizes edited drafts and unchanged responses without adding cards', () => {
+test('summarizeSuggestionUpdate detects changed drafts and unchanged responses', () => {
   const state = mergeSuggestion(initial(), { events: [{ ...event('draft-2'), title: '歯医者' }] }, now);
-  assert.equal(buildSuggestionUpdateFeedback(state, { events: [] }), null);
-  assert.equal(buildSuggestionUpdateFeedback(state, { events: [event('draft-3')] }), null);
-  assert.equal(
-    buildSuggestionUpdateFeedback(state, { events: [{ ...event(), location: '大学' }] }),
-    '「会議」を更新しました（確認カードに反映しています）',
+  assert.deepEqual(summarizeSuggestionUpdate(state, { events: [] }), { updatedDraftIds: [], unchangedOnly: false });
+  assert.deepEqual(summarizeSuggestionUpdate(state, { events: [event('draft-3')] }), { updatedDraftIds: [], unchangedOnly: false });
+  assert.deepEqual(
+    summarizeSuggestionUpdate(state, { events: [{ ...event(), location: '大学' }] }),
+    { updatedDraftIds: ['draft-1'], unchangedOnly: false },
   );
-  assert.equal(
-    buildSuggestionUpdateFeedback(state, {
+  assert.deepEqual(
+    summarizeSuggestionUpdate(state, {
       events: [{ ...event(), location: '大学' }, { ...event('draft-2'), title: '歯医者', location: '新宿' }],
     }),
-    '「会議」「歯医者」を更新しました（確認カードに反映しています）',
+    { updatedDraftIds: ['draft-1', 'draft-2'], unchangedOnly: false },
   );
-  assert.equal(
-    buildSuggestionUpdateFeedback(state, { events: [{ ...event(), title: '', missing_fields: ['title', 'date'] }] }),
-    '予定候補を更新しました（確認カードに反映しています）',
-  );
-  assert.equal(
-    buildSuggestionUpdateFeedback(state, { events: [event()] }),
-    '予定の内容に変更はありませんでした',
+  assert.deepEqual(
+    summarizeSuggestionUpdate(state, { events: [event()] }),
+    { updatedDraftIds: [], unchangedOnly: true },
   );
   const completed = finishDraft(state, 'draft-1', 'approved', now + 1);
-  assert.equal(
-    buildSuggestionUpdateFeedback(completed, { events: [{ ...event(), location: '変更' }] }),
-    '予定の内容に変更はありませんでした',
+  assert.deepEqual(
+    summarizeSuggestionUpdate(completed, { events: [{ ...event(), location: '変更' }] }),
+    { updatedDraftIds: [], unchangedOnly: true },
   );
 });
 

@@ -81,7 +81,7 @@ export function Chatpanel({ userId, isMobile, isOpen, onOpenChange, onEventCreat
 													<span>画像</span>
 												</span>
 											)}
-											{msg.type === 'schedule_confirmation' ? <ScheduleConfirmationCard key={JSON.stringify(msg.suggestion.events)} state={msg.confirmationState} events={msg.suggestion.events} errorMessage={msg.errorMessage} onApprove={(selected, existingUpdates, existingDeletes) => void chat.approveSuggestion(msg.id, selected, existingUpdates, existingDeletes)} onCancel={() => chat.cancelSuggestion(msg.id)} /> : msg.text !== '' && <span className={imageUrl ? 'block px-3 py-2' : undefined}>{msg.text}</span>}
+											{msg.type === 'schedule_confirmation' ? <ScheduleConfirmationCard key={JSON.stringify(msg.suggestion.events)} state={msg.confirmationState} events={msg.suggestion.events} errorMessage={msg.errorMessage} statusNotice={msg.statusNotice} onApprove={(selected, existingUpdates, existingDeletes) => void chat.approveSuggestion(msg.id, selected, existingUpdates, existingDeletes)} onCancel={() => chat.cancelSuggestion(msg.id)} /> : msg.text !== '' && <span className={imageUrl ? 'block px-3 py-2' : undefined}>{msg.text}</span>}
 										</div>
 									</div>
 								</div>
