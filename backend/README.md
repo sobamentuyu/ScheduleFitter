@@ -30,12 +30,16 @@ docker compose up --build
 
 ### チャットの継続と保存
 
-- 履歴はブラウザのlocalStorageにユーザーID別で保存し、サーバーには保存しません。保存する表示履歴は暫定20レコード、編集中10候補、最終更新から48時間。画像本体や画像URLは保存しません。
-- `POST /api/schedule-suggestions` は `request` に加え、`editing_events`（最大10件） を受け取ります。画像送信時は `editing_events` をJSON文字列としてmultipartに含めます。
-- 各候補は `draft_id`、`edit_state: "editing"`、未確定の事実を保持する `context_notes` と従来の予定フィールドを持ちます。表示履歴や完了済み候補はAIへ送りません。
-- 応答は新規・変更した候補だけを `suggestion.events` に返します。既存候補はIDで更新し、未出力の候補は維持します。
+- 履歴はブラウザの localStorage にユーザー ID 別（`schedulefitter:chat:v1:<userId>`）で保存し、サーバーには保存しません。保存対象は直近 20 件の会話履歴（`messages`）と最大 10 件の編集中候補（`drafts`）、保存期限は各データの最終更新から 48 時間です。履歴外に残る編集中候補や一時通知は別枠表示します。
+- 保存サイズの上限は履歴 JSON 全体で 1,000,000 コード単位（超過・保存不可時は警告表示のみで送信・登録は止めない）です。本文ごとの独自トリムは設けず、入力長は既存の 4,000 文字制限に従います。
+- 画像本体・Base64・一時 URL は保存せず、`hasImage: true` フラグのみ保持して再読み込み後は画像アイコン＋「画像」ラベルで表示します。
+- 通信エラー・画像エラー・送信失敗した発言は画面上の一時表示のみとし、localStorage へ永続化しません（API 応答成功時のみ確定保存）。
+- `POST /api/schedule-suggestions` は `request` に加え、`editing_events`（最大 10 件）を受け取ります。画像送信時は `editing_events` を JSON 文字列として multipart に含めます。
+- 各候補は `draft_id`、`edit_state: "editing"`、未確定の事実を保持する `context_notes` と従来の予定フィールドを持ちます。表示履歴や完了済み候補は AI へ送りません。
+- 応答は新規・変更した候補だけを `suggestion.events` に返します。既存候補は ID で更新し、未出力の候補は維持します。既存候補の更新では永続 `messages` や確認カードを増やさず、該当する既存確認カードをチャット末尾へ移動してカード内に「更新しました」と表示します。
 - 対象選択・確認待ち・保留入力の再送は行いません。修正対象が特定できない場合は候補を変更せず `events: []` を返します。
-- 登録成功・取消で候補を完了にします。登録APIと失敗時の再送はmainと同じ動作です。登録結果不明時の専用再試行はありません。
+- 登録成功・取消で候補を完了にします。登録 API と失敗時の再送は main と同じ動作です。
+- 仕様上の前提（別 Issue 対象）：ログアウト後もユーザー別キーのデータは端末に残ります。確認カードのチェック状態・競合解決の途中状態は再読み込みで復元しません。復元時・部分登録後の `conflicts` 自動再照合は行わず、登録時の承認 API（422）で最終検証します。登録結果不明時の二重登録防止、複数タブ同時編集、API 入出力件数・`editing_events` 容量上限の強化は別 Issue 扱いです。
 
 追加テスト（リポジトリのルートから）：
 
@@ -43,7 +47,7 @@ docker compose up --build
 docker compose exec -T backend php -d zend.assertions=1 -d assert.exception=1 tests/ScheduleConversationTest.php
 ```
 
-フロントエンドの保存・期限・上限・mainのカードとの接続テストは `frontend` で `npm test` を実行します（Node.js 24以上）。
+フロントエンドの保存・期限・上限・一時表示・main のカードとの接続テストは `frontend` で `npm test` を実行します（Node.js 24 以上）。
 
 ### ローカル環境変数
 
