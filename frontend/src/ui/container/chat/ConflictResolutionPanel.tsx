@@ -128,6 +128,8 @@ export function ConflictResolutionPanel({
 	const editingExisting = keptSide === 'new'
 	const editingNew = keptSide === 'existing'
 	const canConfirm = keptSide !== null
+	const willDeleteExisting =
+		keptSide === 'new' && pairKind === 'existing' && pairStillConflicting
 
 	const otherSideFooter =
 		keptSide !== null ? (
@@ -216,7 +218,7 @@ export function ConflictResolutionPanel({
 			<div className="mt-3 flex justify-end">
 				<button
 					type="button"
-					className="btn btn-primary btn-sm"
+					className={`btn btn-sm ${willDeleteExisting ? 'btn-error' : 'btn-primary'}`}
 					disabled={disabled || !canConfirm}
 					onClick={onConfirm}
 				>

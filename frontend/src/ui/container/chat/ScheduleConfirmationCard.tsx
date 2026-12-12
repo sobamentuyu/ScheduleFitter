@@ -92,11 +92,20 @@ export function ScheduleConfirmationCard({
 				: '既存の予定と時間が重なっています'
 			: '重なっていません'
 		const isLastPair = progress.current >= progress.total
+		const resolvedPairKind = pairKind ?? 'existing'
+		const willDeleteExisting =
+			keptSide === 'new' && resolvedPairKind === 'existing' && pairStillConflicting
+		const willDropCandidate =
+			keptSide !== null && pairStillConflicting && !willDeleteExisting
 		const confirmLabel = isChecking
 			? '確認中…'
-			: isLastPair
-				? '予定を追加へ'
-				: 'この解決で進む'
+			: willDeleteExisting
+				? '削除して進む'
+				: willDropCandidate
+					? '追加せず進む'
+					: isLastPair
+						? '予定を追加へ'
+						: 'この解決で進む'
 
 		return (
 			<div>
@@ -142,7 +151,7 @@ export function ScheduleConfirmationCard({
 
 				<ConflictResolutionPanel
 					progress={progress}
-					pairKind={pairKind ?? 'existing'}
+					pairKind={resolvedPairKind}
 					newEvent={currentNew}
 					existingEvent={currentExisting}
 					keptSide={keptSide}
