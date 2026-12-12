@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyHistory, finishDraft, HISTORY_TTL, makeMessage, mergeSuggestion, parseHistory, pruneHistory, serializeHistory, summarizeSuggestionUpdate, readHistory, writeHistory } from '../src/utils/chatHistory.ts';
+import { emptyHistory, finishDraft, HISTORY_TTL, historyKey, makeMessage, mergeSuggestion, parseHistory, pruneHistory, serializeHistory, summarizeSuggestionUpdate, readHistory, writeHistory } from '../src/utils/chatHistory.ts';
 import type { ScheduleSuggestionEvent } from '../src/types/scheduleSuggestion.ts';
 
 const now = Date.parse('2026-10-24T10:00:00Z');
@@ -138,4 +138,79 @@ test('malformed storage is rejected; users are isolated; unavailable storage is 
   assert.equal(writeHistory(1, current), false);
   assert(readHistory(1).warning);
   Reflect.deleteProperty(globalThis, 'localStorage');
+});
+
+test('readHistory writes back pruned state on expiry without touching fresh or malformed storage', () => {
+  const data = new Map<string, string>();
+  let writes = 0;
+  let throwOnSet = false;
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        writes += 1;
+        if (throwOnSet) throw new Error('quota');
+        data.set(key, value);
+      },
+    },
+  });
+
+  try {
+    const key = historyKey(1);
+    const mixed = mergeSuggestion(
+      { ...emptyHistory(), messages: [makeMessage('user', '古い発言', now)] },
+      { events: [event('fresh-1')] },
+      now + 10_000,
+    );
+    assert.equal(writeHistory(1, mixed, now + 10_000), true);
+    writes = 0;
+
+    // Before expiry: readHistory does not write back unnecessarily.
+    const freshRead = readHistory(1, now + HISTORY_TTL - 1);
+    assert.equal(freshRead.warning, '');
+    assert.equal(freshRead.history.messages.length, 2);
+    assert.equal(writes, 0);
+
+    // Partial expiry: old user message is pruned and written back once; fresh draft survives with unchanged updatedAt.
+    const partialRead = readHistory(1, now + HISTORY_TTL);
+    assert.equal(partialRead.warning, '');
+    assert.equal(partialRead.history.messages.length, 1);
+    assert.equal(partialRead.history.drafts.length, 1);
+    assert.equal(partialRead.history.drafts[0].updatedAt, new Date(now + 10_000).toISOString());
+    assert.equal(writes, 1);
+    assert.equal(data.get(key)?.includes('古い発言'), false);
+
+    // Idempotent on immediate second read (e.g. StrictMode double-init).
+    readHistory(1, now + HISTORY_TTL);
+    assert.equal(writes, 1);
+
+    // Full expiry: expired records are physically removed from localStorage.
+    const expiredRead = readHistory(1, now + 10_000 + HISTORY_TTL);
+    assert.equal(expiredRead.warning, '');
+    assert.equal(expiredRead.history.messages.length, 0);
+    assert.equal(expiredRead.history.drafts.length, 0);
+    assert.equal(writes, 2);
+    assert.equal(data.get(key), JSON.stringify(emptyHistory()));
+
+    // Write failure during startup cleanup still returns pruned history with warning.
+    assert.equal(writeHistory(1, mixed, now + 10_000), true);
+    writes = 0;
+    throwOnSet = true;
+    const failedWriteRead = readHistory(1, now + HISTORY_TTL);
+    assert.equal(failedWriteRead.history.drafts.length, 1);
+    assert(failedWriteRead.warning);
+    assert.equal(writes, 1);
+
+    // Malformed storage is never overwritten.
+    throwOnSet = false;
+    writes = 0;
+    data.set(key, '{broken');
+    const brokenRead = readHistory(1, now + HISTORY_TTL);
+    assert(brokenRead.warning);
+    assert.equal(writes, 0);
+    assert.equal(data.get(key), '{broken');
+  } finally {
+    Reflect.deleteProperty(globalThis, 'localStorage');
+  }
 });

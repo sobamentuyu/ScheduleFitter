@@ -119,11 +119,11 @@ export function completeApproval(state: ChatHistory, approvedIds: readonly strin
 	return next;
 }
 
-// Whitelist message fields so transient image previews never reach localStorage.
+// Whitelist message and draft fields so transient data never reaches localStorage and output is canonical.
 export function serializeHistory(state: ChatHistory, now = Date.now()): string {
 	const clean = pruneHistory(state, now);
 	return JSON.stringify({
-		...clean,
+		version: clean.version,
 		messages: clean.messages.map((m) => ({
 			id: m.id,
 			type: m.type,
@@ -133,6 +133,12 @@ export function serializeHistory(state: ChatHistory, now = Date.now()): string {
 			updatedAt: m.updatedAt,
 			draftIds: m.draftIds,
 			...(m.hasImage ? { hasImage: true } : {}),
+		})),
+		drafts: clean.drafts.map((d) => ({
+			event: d.event,
+			updatedAt: d.updatedAt,
+			edit_state: d.edit_state,
+			outcome: d.outcome,
 		})),
 	});
 }
@@ -176,18 +182,23 @@ export function parseHistory(raw: string, now = Date.now()): ChatHistory {
 	return pruneHistory({ version: 1, messages, drafts }, now);
 }
 
-export function readHistory(userId: number): { history: ChatHistory; warning: string } {
+export function readHistory(userId: number, now = Date.now()): { history: ChatHistory; warning: string } {
 	try {
 		const raw = localStorage.getItem(historyKey(userId));
-		return { history: raw ? parseHistory(raw) : emptyHistory(), warning: '' };
+		if (!raw) return { history: emptyHistory(), warning: '' };
+		const history = parseHistory(raw, now);
+		if (serializeHistory(history, now) !== raw && !writeHistory(userId, history, now)) {
+			return { history, warning: '履歴を保存できません。この画面では続けられますが、再読み込みで失われる場合があります。' };
+		}
+		return { history, warning: '' };
 	} catch {
 		return { history: emptyHistory(), warning: '保存した履歴を読み込めませんでした。' };
 	}
 }
 
-export function writeHistory(userId: number, state: ChatHistory): boolean {
+export function writeHistory(userId: number, state: ChatHistory, now = Date.now()): boolean {
 	try {
-		const serialized = serializeHistory(state);
+		const serialized = serializeHistory(state, now);
 		if (serialized.length > 1_000_000) return false;
 		if (localStorage.getItem(historyKey(userId)) !== serialized) localStorage.setItem(historyKey(userId), serialized);
 		return true;
