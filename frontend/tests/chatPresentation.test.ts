@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergePresentedMessages, presentHistory } from '../src/utils/chatPresentation.ts';
+import { hasPendingConflicts, mergePresentedMessages, presentHistory } from '../src/utils/chatPresentation.ts';
 import { emptyHistory, mergeSuggestion, finishDraft, makeMessage } from '../src/utils/chatHistory.ts';
 import type { ScheduleSuggestionEvent } from '../src/types/scheduleSuggestion.ts';
 
@@ -50,4 +50,68 @@ test('transient errors and failed sends merge chronologically while keeping reta
   const mergedWithRetained = mergePresentedMessages(presentHistory(withRetained), transient);
   assert.equal(mergedWithRetained[mergedWithRetained.length - 1].id, 'retained-drafts');
   assert.deepEqual(mergedWithRetained.slice(0, -1).map((m) => m.text), ['失敗した入力', '通信エラー', '最新メッセージ']);
+});
+
+test('hasPendingConflicts detects existing, peer, and retained conflicts and clears when resolved', () => {
+  const nonOverlapping = mergeSuggestion(
+    emptyHistory(),
+    {
+      events: [
+        event('a'),
+        { ...event('b'), start_at: '2026-12-10T12:00:00+09:00', end_at: '2026-12-10T13:00:00+09:00' },
+      ],
+    },
+    now,
+  );
+  assert.equal(hasPendingConflicts(nonOverlapping), false);
+
+  const existingConflict = mergeSuggestion(
+    emptyHistory(),
+    {
+      events: [
+        {
+          ...event('a'),
+          status: 'needs_clarification',
+          conflicts: [
+            {
+              id: 1,
+              title: '学校',
+              start_at: '2026-12-10T00:00:00+09:00',
+              end_at: '2026-12-11T00:00:00+09:00',
+              all_day: true,
+              location: null,
+            },
+          ],
+        },
+      ],
+    },
+    now,
+  );
+  assert.equal(hasPendingConflicts(existingConflict), true);
+  assert.equal(hasPendingConflicts({ ...existingConflict, messages: [] }), true); // retained-drafts card
+  assert.equal(hasPendingConflicts(finishDraft(existingConflict, 'a', 'approved', now + 1)), false);
+  assert.equal(hasPendingConflicts(finishDraft(existingConflict, 'a', 'cancelled', now + 1)), false);
+
+  // initial() puts 'a' and 'b' at identical 10:00-11:00 times => peer conflict.
+  const peerConflict = initial();
+  assert.equal(hasPendingConflicts(peerConflict), true);
+  assert.equal(hasPendingConflicts(finishDraft(peerConflict, 'a', 'cancelled', now + 1)), false);
+
+  // Drafts with missing_fields are not conflict-locked so users can supply missing details via chat.
+  const missingDate = mergeSuggestion(
+    emptyHistory(),
+    {
+      events: [
+        {
+          ...event('a'),
+          start_at: null,
+          end_at: null,
+          missing_fields: ['date'],
+          status: 'needs_clarification',
+        },
+      ],
+    },
+    now,
+  );
+  assert.equal(hasPendingConflicts(missingDate), false);
 });

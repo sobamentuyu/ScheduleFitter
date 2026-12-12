@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { mergePresentedMessages, presentHistory, type PresentedMessage } from '@/utils/chatPresentation.ts';
+import { hasPendingConflicts as detectPendingConflicts, mergePresentedMessages, presentHistory, type PresentedMessage } from '@/utils/chatPresentation.ts';
 import type { ExistingEventUpdate, ScheduleSuggestionEvent } from '@/types/scheduleSuggestion.ts';
 import { approveScheduleSuggestion, createScheduleSuggestion, createScheduleSuggestionFromImage, validateScheduleImage } from '@/api/scheduleSuggestions.ts';
 import type { ChatHistory, ChatMessage } from '@/types/chat.ts';
@@ -87,9 +87,10 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
 		const text = message.trim();
 		const image = pendingImage;
 		if (sendingRef.current || (!text && !image)) return;
+		const current = pruneHistory(stateRef.current);
+		if (detectPendingConflicts(current)) return;
 		sendingRef.current = true;
 		setIsSending(true);
-		const current = pruneHistory(stateRef.current);
 		const registering = new Set([...approvingIds.current.values()].flat());
 		const context = editingEvents(current).filter((e) => !registering.has(e.draft_id));
 		const userMessage = makeMessage('user', text, Date.now(), image?.url);
@@ -205,5 +206,7 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
 		return merged;
 	}, [history, cardStates, cardNotices, transientMessages, storageWarning]);
 
-	return { messages, message, setMessage, pendingImage, attachImage, clearPendingImage, sendMessage, approveSuggestion, cancelSuggestion, isSending };
+	const hasPendingConflicts = useMemo(() => detectPendingConflicts(history), [history]);
+
+	return { messages, message, setMessage, pendingImage, attachImage, clearPendingImage, sendMessage, approveSuggestion, cancelSuggestion, isSending, hasPendingConflicts };
 }

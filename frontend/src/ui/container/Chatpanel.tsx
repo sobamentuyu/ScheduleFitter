@@ -119,7 +119,7 @@ export function Chatpanel({ userId, isMobile, isOpen, onOpenChange, onEventCreat
 									if (e.key !== 'Enter' || e.shiftKey) return;
 									if (e.nativeEvent.isComposing) return;
 									e.preventDefault();
-									if ((chat.message.trim() === '' && chat.pendingImage === null) || chat.isSending || voice.listening) return;
+									if ((chat.message.trim() === '' && chat.pendingImage === null) || chat.isSending || voice.listening || chat.hasPendingConflicts) return;
 									voice.endSession();
 									void chat.sendMessage();
 								}}
@@ -151,13 +151,14 @@ export function Chatpanel({ userId, isMobile, isOpen, onOpenChange, onEventCreat
 					</div>
 					<button
 						type="button"
-						aria-label="送信"
+						aria-label={chat.hasPendingConflicts ? '重複解決中は送信できません' : '送信'}
+						title={chat.hasPendingConflicts ? '重複解決中' : undefined}
 						onClick={() => {
 							voice.endSession();
 							void chat.sendMessage();
 						}}
-						disabled={(chat.message.trim() === '' && chat.pendingImage === null) || chat.isSending || voice.listening}
-						className={`btn btn-circle ${isMobile ? 'size-12' : 'btn-lg'} ${voice.listening ? 'bg-gray-400' : 'bg-[var(--color-chat)]'}`}
+						disabled={(chat.message.trim() === '' && chat.pendingImage === null) || chat.isSending || voice.listening || chat.hasPendingConflicts}
+						className={`btn btn-circle ${isMobile ? 'size-12' : 'btn-lg'} ${voice.listening || chat.hasPendingConflicts ? 'bg-gray-400' : 'bg-[var(--color-chat)]'}`}
 					>
 						<ArrowUpIcon size={30} color="var(--color-primary-content)" weight="light" />
 					</button>

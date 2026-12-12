@@ -1,5 +1,6 @@
 import type { ChatHistory, ChatMessage, ConfirmationState, Draft } from '../types/chat.ts';
 import type { ScheduleSuggestion } from '../types/scheduleSuggestion.ts';
+import { buildConflictQueue } from './conflictResolution.ts';
 
 export type PresentedMessage = ChatMessage & {
   suggestion: ScheduleSuggestion;
@@ -46,4 +47,14 @@ export function mergePresentedMessages(
     })),
   ].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
   return [...timeline, ...retained];
+}
+
+// Lock chat input while any pending confirmation card has unresolved existing or peer conflicts.
+export function hasPendingConflicts(history: ChatHistory): boolean {
+  return presentHistory(history).some(
+    (message) =>
+      message.type === 'schedule_confirmation' &&
+      message.confirmationState === 'pending' &&
+      buildConflictQueue(message.suggestion.events).length > 0,
+  );
 }
