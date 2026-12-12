@@ -12,6 +12,7 @@ import {
 	formatScheduleDateTime,
 } from '@/utils/formatScheduleSuggestion.ts'
 import { formatEventDateTime } from '@/utils/formatEventDateTime.ts'
+import { findDroppedDraftIds } from '@/utils/chatHistory.ts'
 
 type ScheduleConfirmationCardProps = {
 	state: ConfirmationState
@@ -22,6 +23,7 @@ type ScheduleConfirmationCardProps = {
 		events: ScheduleSuggestionEvent[],
 		existingUpdates: ExistingEventUpdate[],
 		existingDeletes: number[],
+		droppedDraftIds: string[],
 	) => void
 	onCancel: () => void
 }
@@ -284,7 +286,8 @@ export function ScheduleConfirmationCard({
 					disabled={isSaving || selectedEvents.length === 0}
 					onClick={() => {
 						const { updates, deletes } = pendingChangesFor(selectedEvents)
-						onApprove(selectedEvents, updates, deletes)
+						const droppedDraftIds = findDroppedDraftIds(events, workingEvents)
+						onApprove(selectedEvents, updates, deletes, droppedDraftIds)
 					}}
 				>
 					{isSaving

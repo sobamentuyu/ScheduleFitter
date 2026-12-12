@@ -3,7 +3,7 @@ import { hasPendingConflicts as detectPendingConflicts, mergePresentedMessages, 
 import type { ExistingEventUpdate, ScheduleSuggestionEvent } from '@/types/scheduleSuggestion.ts';
 import { approveScheduleSuggestion, createScheduleSuggestion, createScheduleSuggestionFromImage, validateScheduleImage } from '@/api/scheduleSuggestions.ts';
 import type { ChatHistory, ChatMessage } from '@/types/chat.ts';
-import { editingEvents, finishDraft, makeMessage, mergeSuggestion, pruneHistory, readHistory, summarizeSuggestionUpdate, writeHistory } from '@/utils/chatHistory.ts';
+import { completeApproval, editingEvents, finishDraft, makeMessage, mergeSuggestion, pruneHistory, readHistory, summarizeSuggestionUpdate, writeHistory } from '@/utils/chatHistory.ts';
 
 export type PendingImage = { file: File; url: string };
 type UseChatOptions = { userId: number; onEventCreated?: () => void };
@@ -133,7 +133,7 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
 		}
 	};
 
-	const approveSuggestion = async (messageId: string, events: ScheduleSuggestionEvent[], updates: ExistingEventUpdate[] = [], deletes: number[] = []) => {
+	const approveSuggestion = async (messageId: string, events: ScheduleSuggestionEvent[], updates: ExistingEventUpdate[] = [], deletes: number[] = [], droppedDraftIds: string[] = []) => {
 		if (approvingIds.current.has(messageId)) return;
 		const confirmation = presentHistory(stateRef.current).find((m) => m.id === messageId);
 		if (!confirmation || confirmation.confirmationState !== 'pending') return;
@@ -144,9 +144,9 @@ export function useChat({ userId, onEventCreated }: UseChatOptions) {
 		try {
 			await approveScheduleSuggestion({ creates: selected.map((e) => ({ title: e.title, description: e.description, location: e.location, category: e.category, start_at: e.start_at!, end_at: e.end_at!, all_day: e.all_day })), updates, deletes });
 			if (!mounted.current) return;
-			let next = stateRef.current;
-			for (const event of selected) next = finishDraft(next, event.draft_id, 'approved');
-			commit(next);
+			const approvedIds = selected.map((e) => e.draft_id);
+			const dropped = droppedDraftIds.filter((id) => confirmation.draftIds.includes(id));
+			commit(completeApproval(stateRef.current, approvedIds, dropped));
 			setCardStates((prev) => {
 				const next = { ...prev };
 				delete next[messageId];

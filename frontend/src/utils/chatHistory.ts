@@ -104,6 +104,21 @@ export function finishDraft(state: ChatHistory, id: string, outcome: 'approved' 
 	return pruneHistory({ ...state, drafts: state.drafts.map((d) => (d.event.draft_id === id ? { ...d, edit_state: 'completed', outcome, updatedAt } : d)), messages: state.messages.map((m) => (m.draftIds.includes(id) ? { ...m, updatedAt } : m)) }, now);
 }
 
+export function findDroppedDraftIds(initialEvents: readonly ScheduleSuggestionEvent[], workingEvents: readonly ScheduleSuggestionEvent[]): string[] {
+	const remaining = new Set(workingEvents.map((e) => e.draft_id));
+	return initialEvents.filter((e) => !remaining.has(e.draft_id)).map((e) => e.draft_id);
+}
+
+export function completeApproval(state: ChatHistory, approvedIds: readonly string[], droppedIds: readonly string[] = [], now = Date.now()): ChatHistory {
+	const approvedSet = new Set(approvedIds);
+	let next = state;
+	for (const id of approvedSet) next = finishDraft(next, id, 'approved', now);
+	for (const id of new Set(droppedIds)) {
+		if (!approvedSet.has(id)) next = finishDraft(next, id, 'cancelled', now);
+	}
+	return next;
+}
+
 // Whitelist message fields so transient image previews never reach localStorage.
 export function serializeHistory(state: ChatHistory, now = Date.now()): string {
 	const clean = pruneHistory(state, now);

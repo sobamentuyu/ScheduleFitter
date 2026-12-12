@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hasPendingConflicts, mergePresentedMessages, presentHistory } from '../src/utils/chatPresentation.ts';
-import { emptyHistory, mergeSuggestion, finishDraft, makeMessage } from '../src/utils/chatHistory.ts';
+import { completeApproval, emptyHistory, findDroppedDraftIds, mergeSuggestion, finishDraft, makeMessage } from '../src/utils/chatHistory.ts';
+import { applyConflictResolution, buildConflictQueue } from '../src/utils/conflictResolution.ts';
 import type { ScheduleSuggestionEvent } from '../src/types/scheduleSuggestion.ts';
 
 const now = Date.parse('2026-12-01T10:00:00Z');
@@ -114,4 +115,59 @@ test('hasPendingConflicts detects existing, peer, and retained conflicts and cle
     now,
   );
   assert.equal(hasPendingConflicts(missingDate), false);
+});
+
+test('conflict-dropped drafts are marked cancelled on approve while manually unchecked drafts stay editing', () => {
+  // Case 1: A and B overlap; keep A, drop B, then approve A => B does not resurrect.
+  const peerHistory = initial();
+  const initialEvents = presentHistory(peerHistory)[0].suggestion.events;
+  const [pair] = buildConflictQueue(initialEvents);
+  const resolved = applyConflictResolution({
+    workingEvents: initialEvents,
+    knownExistings: {},
+    existingOverrides: {},
+    deletedIds: [],
+    pair,
+    keptSide: 'new',
+    action: 'delete',
+    draft: null,
+  });
+  assert.equal(resolved.ok, true);
+  if (!resolved.ok) return;
+
+  const dropped = findDroppedDraftIds(initialEvents, resolved.workingEvents);
+  assert.deepEqual(dropped, ['b']);
+
+  const afterApprove = completeApproval(peerHistory, ['a'], dropped, now + 1);
+  assert.equal(afterApprove.drafts.find((d) => d.event.draft_id === 'a')?.outcome, 'approved');
+  assert.equal(afterApprove.drafts.find((d) => d.event.draft_id === 'b')?.edit_state, 'completed');
+  assert.equal(afterApprove.drafts.find((d) => d.event.draft_id === 'b')?.outcome, 'cancelled');
+  assert.equal(presentHistory(afterApprove)[0].confirmationState, 'approved');
+  assert.equal(hasPendingConflicts(afterApprove), false);
+
+  // Case 2: A and B overlap alongside C (non-overlapping). Drop B, uncheck C, approve A => B is cancelled, C stays editing.
+  const eventC = { ...event('c'), start_at: '2026-12-10T14:00:00+09:00', end_at: '2026-12-10T15:00:00+09:00' };
+  const mixedHistory = mergeSuggestion(emptyHistory(), { events: [event('a'), event('b'), eventC] }, now);
+  const mixedEvents = presentHistory(mixedHistory)[0].suggestion.events;
+  const [mixedPair] = buildConflictQueue(mixedEvents);
+  const mixedResolved = applyConflictResolution({
+    workingEvents: mixedEvents,
+    knownExistings: {},
+    existingOverrides: {},
+    deletedIds: [],
+    pair: mixedPair,
+    keptSide: 'new',
+    action: 'delete',
+    draft: null,
+  });
+  assert.equal(mixedResolved.ok, true);
+  if (!mixedResolved.ok) return;
+
+  const mixedDropped = findDroppedDraftIds(mixedEvents, mixedResolved.workingEvents);
+  assert.deepEqual(mixedDropped, ['b']);
+
+  const afterPartial = completeApproval(mixedHistory, ['a'], mixedDropped, now + 1);
+  const pendingCard = presentHistory(afterPartial).find((m) => m.confirmationState === 'pending');
+  assert.deepEqual(pendingCard?.suggestion.events.map((e) => e.draft_id), ['c']);
+  assert.equal(hasPendingConflicts(afterPartial), false);
 });
