@@ -1,8 +1,16 @@
+import type { ScheduleSuggestion, ScheduleSuggestionEvent } from '@/types/scheduleSuggestion.ts'
+import { validEvent } from '@/utils/chatHistory.ts'
 import type { CalendarEvent, CreateEventPayload } from '@/types/event.ts'
-import type {
-  ExistingEventUpdate,
-  ScheduleSuggestion,
-} from '@/types/scheduleSuggestion.ts'
+import type { ExistingEventUpdate } from '@/types/scheduleSuggestion.ts'
+
+function contextPayload(request: string, events: ScheduleSuggestionEvent[]) {
+  const editing_events = events.map(event => ({
+    draft_id: event.draft_id, context_notes: event.context_notes, edit_state: 'editing',
+    title: event.title, description: event.description, location: event.location, category: event.category,
+    start_at: event.start_at, end_at: event.end_at, all_day: event.all_day, missing_fields: event.missing_fields,
+  }))
+  return { request, editing_events }
+}
 
 export type ApproveScheduleSuggestionPayload = {
   creates: CreateEventPayload[]
@@ -71,19 +79,32 @@ async function readSuggestionResponse(res: Response): Promise<ScheduleSuggestion
     throw new Error('予定を読み取れませんでした。もう一度送ってみてください。')
   }
 
+  if (!Array.isArray(body.suggestion.events) || !body.suggestion.events.every(validEvent)) {
+    throw new Error('予定データの形式が正しくありません。もう一度送信してください。')
+  }
+
   return body.suggestion
+}
+
+async function fetchApi(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init)
+  } catch {
+    throw new Error('通信に失敗しました')
+  }
 }
 
 export async function createScheduleSuggestion(
   request: string,
+  events: ScheduleSuggestionEvent[] = [],
 ): Promise<ScheduleSuggestion> {
-  const res = await fetch(`${API_BASE}/api/schedule-suggestions`, {
+  const res = await fetchApi(`${API_BASE}/api/schedule-suggestions`, {
     method: 'POST',
     credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ request }),
+    body: JSON.stringify(contextPayload(request, events)),
   })
 
   return readSuggestionResponse(res)
@@ -92,14 +113,17 @@ export async function createScheduleSuggestion(
 export async function createScheduleSuggestionFromImage(
   file: File,
   request = '',
+  events: ScheduleSuggestionEvent[] = [],
 ): Promise<ScheduleSuggestion> {
   const body = new FormData()
   body.append('image', file)
+  const context = contextPayload(request, events)
+  body.append('editing_events', JSON.stringify(context.editing_events))
   if (request !== '') {
     body.append('request', request)
   }
 
-  const res = await fetch(`${API_BASE}/api/schedule-suggestions`, {
+  const res = await fetchApi(`${API_BASE}/api/schedule-suggestions`, {
     method: 'POST',
     credentials: 'include',
     body,
@@ -111,7 +135,7 @@ export async function createScheduleSuggestionFromImage(
 export async function approveScheduleSuggestion(
   payload: ApproveScheduleSuggestionPayload,
 ): Promise<ApproveScheduleSuggestionResult> {
-  const res = await fetch(`${API_BASE}/api/schedule-suggestions/approve`, {
+  const res = await fetchApi(`${API_BASE}/api/schedule-suggestions/approve`, {
     method: 'POST',
     credentials: 'include',
     headers: {

@@ -11,6 +11,8 @@ export type ConflictingEvent = {
 };
 
 export type ScheduleSuggestionEvent = {
+	draft_id: string;
+	context_notes: string;
 	title: string;
 	description: string | null;
 	location: string | null;

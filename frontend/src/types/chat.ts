@@ -1,33 +1,29 @@
-import type { ScheduleSuggestion } from "@/types/scheduleSuggestion.ts";
+import type { ScheduleSuggestionEvent } from './scheduleSuggestion.ts';
 
-export type ChatRole = "user" | "assistant";
+export type ChatRole = 'user' | 'assistant';
 
-export type ConfirmationState =
-  | "pending"
-  | "saving"
-  | "approved"
-  | "cancelled"
-  | "failed";
+export type ConfirmationState = 'pending' | 'saving' | 'approved' | 'cancelled' | 'failed';
 
-export type TextChatMessage = {
-  id: string;
-  type: "text";
-  role: ChatRole;
-  text: string;
-  createdAt: string;
-  imageUrl?: string;
+export type ChatMessage = {
+	id: string;
+	type: 'text' | 'schedule_confirmation';
+	role: ChatRole;
+	text: string;
+	createdAt: string;
+	updatedAt: string;
+	draftIds: string[];
+	imageUrl?: string;
+	hasImage?: boolean;
 };
 
-export type ScheduleConfirmationMessage = {
-  id: string;
-  type: "schedule_confirmation";
-  role: "assistant";
-  text: string;
-  suggestion: ScheduleSuggestion;
-  confirmationState: ConfirmationState;
-  /** approve API 失敗時のサーバメッセージ */
-  errorMessage?: string | null;
-  createdAt: string;
+export type Draft = {
+	event: ScheduleSuggestionEvent;
+	edit_state: 'editing' | 'completed';
+	outcome: 'approved' | 'cancelled' | null;
+	updatedAt: string;
 };
-
-export type ChatMessage = TextChatMessage | ScheduleConfirmationMessage;
+export type ChatHistory = {
+	version: 1;
+	messages: ChatMessage[];
+	drafts: Draft[];
+};

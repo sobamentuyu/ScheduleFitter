@@ -15,6 +15,7 @@ import { Text } from "@/ui/common/Text.tsx";
 import { ScheduleConfirmationCard } from "@/ui/container/chat/ScheduleConfirmationCard.tsx";
 
 type ChatpanelProps = {
+  userId: number;
   isMobile: boolean;
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
@@ -23,8 +24,8 @@ type ChatpanelProps = {
 
 const readingSchedule = "予定を読み取っています…";
 
-export function Chatpanel({ isMobile, isOpen, onOpenChange, onEventCreated }: ChatpanelProps) {
-  const chat = useChat({ onEventCreated });
+export function Chatpanel({ userId, isMobile, isOpen, onOpenChange, onEventCreated }: ChatpanelProps) {
+  const chat = useChat({ userId, onEventCreated });
   const listRef = useChatScroll(chat.messages, chat.isSending, isOpen);
   const textareaHeight = isMobile
     ? chat.pendingImage ? "max-h-12" : "max-h-20"
@@ -54,6 +55,7 @@ export function Chatpanel({ isMobile, isOpen, onOpenChange, onEventCreated }: Ch
 					<div className="flex flex-col gap-3" aria-busy={chat.isSending}>
 						{chat.messages.map((msg, index) => {
 							const imageUrl = msg.type === 'text' ? msg.imageUrl : undefined;
+							const showImagePlaceholder = msg.type === 'text' && !imageUrl && Boolean(msg.hasImage);
 							const messageDate = new Date(msg.createdAt);
 							const previous = index > 0 ? chat.messages[index - 1] : undefined;
 							const previousDate = previous ? new Date(previous.createdAt) : null;
@@ -73,7 +75,13 @@ export function Chatpanel({ isMobile, isOpen, onOpenChange, onEventCreated }: Ch
 									<div className={`chat w-full ${msg.role === 'user' ? 'chat-end' : 'chat-start'}`}>
 										<div className={`chat-bubble inline-block max-w-[80%] bg-base-100 ${imageUrl ? 'overflow-hidden p-1' : 'whitespace-pre-wrap break-words'}`}>
 											{imageUrl && <img src={imageUrl} alt="送信した画像" className="block max-h-52 max-w-full rounded-[1.1rem] object-contain" />}
-											{msg.type === 'schedule_confirmation' ? <ScheduleConfirmationCard state={msg.confirmationState} events={msg.suggestion.events} errorMessage={msg.errorMessage} onApprove={(selected, existingUpdates, existingDeletes) => void chat.approveSuggestion(msg.id, selected, existingUpdates, existingDeletes)} onCancel={() => chat.cancelSuggestion(msg.id)} /> : msg.text !== '' && <span className={imageUrl ? 'block px-3 py-2' : undefined}>{msg.text}</span>}
+											{showImagePlaceholder && (
+												<span className={`items-center gap-1 text-base-content/70 ${msg.text !== '' ? 'mb-1 flex text-xs' : 'inline-flex'}`}>
+													<ImageIcon size={18} weight="light" aria-hidden />
+													<span>画像</span>
+												</span>
+											)}
+											{msg.type === 'schedule_confirmation' ? <ScheduleConfirmationCard key={JSON.stringify(msg.suggestion.events)} state={msg.confirmationState} events={msg.suggestion.events} errorMessage={msg.errorMessage} statusNotice={msg.statusNotice} onApprove={(selected, existingUpdates, existingDeletes, droppedDraftIds) => void chat.approveSuggestion(msg.id, selected, existingUpdates, existingDeletes, droppedDraftIds)} onCancel={() => chat.cancelSuggestion(msg.id)} /> : msg.text !== '' && <span className={imageUrl ? 'block px-3 py-2' : undefined}>{msg.text}</span>}
 										</div>
 									</div>
 								</div>
@@ -111,7 +119,7 @@ export function Chatpanel({ isMobile, isOpen, onOpenChange, onEventCreated }: Ch
 									if (e.key !== 'Enter' || e.shiftKey) return;
 									if (e.nativeEvent.isComposing) return;
 									e.preventDefault();
-									if ((chat.message.trim() === '' && chat.pendingImage === null) || chat.isSending || voice.listening) return;
+									if ((chat.message.trim() === '' && chat.pendingImage === null) || chat.isSending || voice.listening || chat.hasPendingConflicts) return;
 									voice.endSession();
 									void chat.sendMessage();
 								}}
@@ -143,13 +151,14 @@ export function Chatpanel({ isMobile, isOpen, onOpenChange, onEventCreated }: Ch
 					</div>
 					<button
 						type="button"
-						aria-label="送信"
+						aria-label={chat.hasPendingConflicts ? '重複解決中は送信できません' : '送信'}
+						title={chat.hasPendingConflicts ? '重複解決中' : undefined}
 						onClick={() => {
 							voice.endSession();
 							void chat.sendMessage();
 						}}
-						disabled={(chat.message.trim() === '' && chat.pendingImage === null) || chat.isSending || voice.listening}
-						className={`btn btn-circle ${isMobile ? 'size-12' : 'btn-lg'} ${voice.listening ? 'bg-gray-400' : 'bg-[var(--color-chat)]'}`}
+						disabled={(chat.message.trim() === '' && chat.pendingImage === null) || chat.isSending || voice.listening || chat.hasPendingConflicts}
+						className={`btn btn-circle ${isMobile ? 'size-12' : 'btn-lg'} ${voice.listening || chat.hasPendingConflicts ? 'bg-gray-400' : 'bg-[var(--color-chat)]'}`}
 					>
 						<ArrowUpIcon size={30} color="var(--color-primary-content)" weight="light" />
 					</button>

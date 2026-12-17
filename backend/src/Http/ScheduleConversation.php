@@ -1,0 +1,80 @@
+<?php
+namespace App\Http;
+
+use InvalidArgumentException;
+use UnexpectedValueException;
+
+/** Stateless, bounded context. Browser history is never stored on the server. */
+final class ScheduleConversation
+{
+    public static function parse(array $body): array
+    {
+        try {
+            $events = $body['editing_events'] ?? [];
+            if (is_string($events)) {
+                $events = json_decode($events, true, 32, JSON_THROW_ON_ERROR);
+            }
+            if (!is_array($events) || !array_is_list($events) || count($events) > 10) {
+                throw new InvalidArgumentException('編集中の予定は最大10件です。');
+            }
+            $context = [];
+            foreach ($events as $event) {
+                if (!is_array($event) || ($event['edit_state'] ?? null) !== 'editing') {
+                    throw new InvalidArgumentException('編集中の予定だけを送信してください。');
+                }
+                $id = $event['draft_id'] ?? null;
+                if (!self::validId($id) || isset($context[$id])) throw new InvalidArgumentException('候補IDが不正です。');
+                $notes = self::notes($event['context_notes'] ?? '');
+                unset($event['draft_id'], $event['edit_state'], $event['context_notes']);
+                $validated = ScheduleSuggestionValidator::validate(['events' => [$event]])['events'][0];
+                unset($validated['status']);
+                $context[$id] = ['draft_id' => $id, 'context_notes' => $notes] + $validated;
+            }
+            return ['editing_events' => array_values($context)];
+        } catch (\JsonException | UnexpectedValueException | \TypeError $e) {
+            throw new InvalidArgumentException('編集中の予定データが不正です。', 0, $e);
+        }
+    }
+
+    /** The model returns only new/changed candidates. */
+    public static function validateResponse(mixed $data, array $context): array
+    {
+        if (!is_array($data) || !isset($data['events']) || !is_array($data['events'])
+            || !array_is_list($data['events'])
+            || array_diff(array_keys($data), ['events']) !== []) {
+            throw new UnexpectedValueException('Invalid conversation response.');
+        }
+        $known = array_column($context['editing_events'], null, 'draft_id');
+        $metadata = [];
+        $seen = [];
+        foreach ($data['events'] as &$event) {
+            if (!is_array($event)) throw new UnexpectedValueException('Invalid event.');
+            $id = $event['draft_id'] ?? null;
+            if ($id !== null && (!is_string($id) || !isset($known[$id]) || isset($seen[$id]))) {
+                throw new UnexpectedValueException('Invalid draft reference.');
+            }
+            if ($id !== null) $seen[$id] = true;
+            $notes = self::notes($event['context_notes'] ?? '');
+            $metadata[] = ['draft_id' => $id ?? bin2hex(random_bytes(16)), 'context_notes' => $notes];
+            unset($event['draft_id'], $event['context_notes']);
+        }
+        unset($event);
+        $result = ScheduleSuggestionValidator::validate($data);
+        foreach ($result['events'] as $index => &$event) {
+            $event = $metadata[$index] + $event;
+        }
+        unset($event);
+        return $result;
+    }
+
+    private static function validId(mixed $id): bool
+    {
+        return is_string($id) && preg_match('/^[a-zA-Z0-9-]{1,64}$/D', $id) === 1;
+    }
+
+    private static function notes(mixed $value): string
+    {
+        if (!is_string($value)) throw new UnexpectedValueException('Invalid context notes.');
+        return $value;
+    }
+}

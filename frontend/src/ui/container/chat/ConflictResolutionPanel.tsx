@@ -52,9 +52,7 @@ function OtherSideFooter({
 }) {
 	return (
 		<div className="flex flex-col gap-2">
-			<p className="text-xs opacity-70">
-				この予定を、優先した予定の前後へずらします（1時間空けます）
-			</p>
+			<p className="text-xs opacity-70">時間をずらす</p>
 			<div className="flex gap-2">
 				<button
 					type="button"
@@ -68,7 +66,7 @@ function OtherSideFooter({
 				>
 					<span className="text-xs font-semibold leading-tight">前へずらす</span>
 					<span className="text-[10px] font-normal leading-tight opacity-80">
-						優先の直前
+						{draft?.all_day ? '前日' : '1時間前'}
 					</span>
 				</button>
 				<button
@@ -83,7 +81,7 @@ function OtherSideFooter({
 				>
 					<span className="text-xs font-semibold leading-tight">後へずらす</span>
 					<span className="text-[10px] font-normal leading-tight opacity-80">
-						優先の直後
+						{draft?.all_day ? '翌日' : '1時間後'}
 					</span>
 				</button>
 				<button
@@ -130,6 +128,8 @@ export function ConflictResolutionPanel({
 	const editingExisting = keptSide === 'new'
 	const editingNew = keptSide === 'existing'
 	const canConfirm = keptSide !== null
+	const willDeleteExisting =
+		keptSide === 'new' && pairKind === 'existing' && pairStillConflicting
 
 	const otherSideFooter =
 		keptSide !== null ? (
@@ -152,11 +152,7 @@ export function ConflictResolutionPanel({
 	return (
 		<div className="mb-4">
 			<div className="mb-3 flex items-start justify-between gap-2">
-				<p className="text-xs opacity-70">
-					{pairKind === 'peer'
-						? '優先する予定のカードを選んでください。もう一方は時間を調整するか、ずらさなければ追加せずに進めます'
-						: '優先する予定のカードを選んでください。もう一方は時間を調整するか、ずらさなければ削除して進めます'}
-				</p>
+				<p className="text-xs opacity-70">優先する予定を選択してください</p>
 				{progress.total > 1 ? (
 					<p className="shrink-0 text-xs opacity-70">
 						{progress.current}/{progress.total}
@@ -222,7 +218,7 @@ export function ConflictResolutionPanel({
 			<div className="mt-3 flex justify-end">
 				<button
 					type="button"
-					className="btn btn-primary btn-sm"
+					className={`btn btn-sm ${willDeleteExisting ? 'btn-error' : 'btn-primary'}`}
 					disabled={disabled || !canConfirm}
 					onClick={onConfirm}
 				>

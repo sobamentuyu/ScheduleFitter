@@ -12,15 +12,18 @@ import {
 	formatScheduleDateTime,
 } from '@/utils/formatScheduleSuggestion.ts'
 import { formatEventDateTime } from '@/utils/formatEventDateTime.ts'
+import { findDroppedDraftIds } from '@/utils/chatHistory.ts'
 
 type ScheduleConfirmationCardProps = {
 	state: ConfirmationState
 	events: ScheduleSuggestionEvent[]
 	errorMessage?: string | null
+	statusNotice?: string | null
 	onApprove: (
 		events: ScheduleSuggestionEvent[],
 		existingUpdates: ExistingEventUpdate[],
 		existingDeletes: number[],
+		droppedDraftIds: string[],
 	) => void
 	onCancel: () => void
 }
@@ -29,6 +32,7 @@ export function ScheduleConfirmationCard({
 	state,
 	events,
 	errorMessage = null,
+	statusNotice = null,
 	onApprove,
 	onCancel,
 }: ScheduleConfirmationCardProps) {
@@ -88,14 +92,26 @@ export function ScheduleConfirmationCard({
 				: '既存の予定と時間が重なっています'
 			: '重なっていません'
 		const isLastPair = progress.current >= progress.total
+		const resolvedPairKind = pairKind ?? 'existing'
+		const willDeleteExisting =
+			keptSide === 'new' && resolvedPairKind === 'existing' && pairStillConflicting
+		const willDropCandidate =
+			keptSide !== null && pairStillConflicting && !willDeleteExisting
 		const confirmLabel = isChecking
 			? '確認中…'
-			: isLastPair
-				? '予定を追加へ'
-				: 'この解決で進む'
+			: willDeleteExisting
+				? '削除して進む'
+				: willDropCandidate
+					? '追加せず進む'
+					: isLastPair
+						? '予定を追加へ'
+						: 'この解決で進む'
 
 		return (
 			<div>
+				{statusNotice ? (
+					<p className="mb-1 text-xs font-medium text-success">{statusNotice}</p>
+				) : null}
 				<p
 					className={`mb-3 text-sm font-medium ${
 						pairStillConflicting ? '' : 'text-success'
@@ -135,7 +151,7 @@ export function ScheduleConfirmationCard({
 
 				<ConflictResolutionPanel
 					progress={progress}
-					pairKind={pairKind ?? 'existing'}
+					pairKind={resolvedPairKind}
 					newEvent={currentNew}
 					existingEvent={currentExisting}
 					keptSide={keptSide}
@@ -169,6 +185,9 @@ export function ScheduleConfirmationCard({
 
 	return (
 		<div>
+			{statusNotice ? (
+				<p className="mb-1 text-xs font-medium text-success">{statusNotice}</p>
+			) : null}
 			<div className="mb-2 flex items-center justify-between gap-2">
 				<p className="text-sm font-medium">
 					{readyCount > 0
@@ -276,7 +295,8 @@ export function ScheduleConfirmationCard({
 					disabled={isSaving || selectedEvents.length === 0}
 					onClick={() => {
 						const { updates, deletes } = pendingChangesFor(selectedEvents)
-						onApprove(selectedEvents, updates, deletes)
+						const droppedDraftIds = findDroppedDraftIds(events, workingEvents)
+						onApprove(selectedEvents, updates, deletes, droppedDraftIds)
 					}}
 				>
 					{isSaving
